@@ -41,7 +41,12 @@
     <string name="game_winner">%1$s wins</string>
     <string name="spoilers_hidden_title">Results hidden</string>
     <string name="spoilers_hidden_message">You can turn this off in your profile.</string>
+    <string name="tab_details">Details</string>
     <string name="timeline">Timeline</string>
+    <string name="draft_title">Draft</string>
+    <string name="draft_in_progress">In progress</string>
+    <string name="draft_patch">Patch %1$s</string>
+    <string name="draft_bans">Bans</string>
     <string name="no_events">No events yet.</string>
     <string name="stat_kills">Kills</string>
     <string name="stat_gold">Gold</string>

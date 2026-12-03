@@ -72,3 +72,18 @@ def make_team():
 @pytest.fixture
 def deepcopy():
     return copy.deepcopy
+
+
+@pytest.fixture(autouse=True)
+def no_data_dragon(monkeypatch):
+    """Els tests no surten a internet: Data Dragon «no respon» i l'id del campió es dedueix del nom."""
+    import requests
+
+    from leagueoftext import champions
+
+    def offline(path):
+        raise requests.ConnectionError(f"sense xarxa als tests: {path}")
+
+    monkeypatch.setattr(champions, "_get_json", offline)
+    monkeypatch.setattr(champions, "_ids", {})
+    monkeypatch.setattr(champions, "_latest", [])

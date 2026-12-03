@@ -74,6 +74,37 @@ internal object FirestoreParsers {
         playingSeconds = (doc.get("playingSeconds") as? Number)?.toInt() ?: 0,
         paused = doc.getBoolean("paused") ?: false,
         stats = (doc.get("stats") as? Map<*, *>)?.let { gameStats(it) },
+        draft = (doc.get("draft") as? Map<*, *>)?.let { draft(it) },
+    )
+
+    /** Camp `draft` del joc (vegeu `grid.draft_from_game` al backend). */
+    fun draft(map: Map<*, *>): Draft? {
+        val blue = (map["blue"] as? Map<*, *>)?.let { draftTeam(it) } ?: return null
+        val red = (map["red"] as? Map<*, *>)?.let { draftTeam(it) } ?: return null
+        return Draft(
+            patch = map.string("patch"),
+            complete = map["complete"] as? Boolean ?: false,
+            blue = blue,
+            red = red,
+        )
+    }
+
+    private fun draftTeam(map: Map<*, *>) = DraftTeam(
+        teamId = map.string("teamId"),
+        // Els primers drafts desaven els bans només amb el nom: s'accepten totes dues formes.
+        bans = (map["bans"] as? List<*>)?.map { item ->
+            when (item) {
+                is Map<*, *> -> DraftBan(item.string("champion"), item.string("image"))
+                else -> DraftBan(item as? String ?: "")
+            }
+        } ?: emptyList(),
+        picks = (map["picks"] as? List<*>)
+            ?.mapNotNull { item ->
+                (item as? Map<*, *>)?.let {
+                    DraftPick(it.string("champion"), it.string("player"), it.string("role"), it.string("image"))
+                }
+            }
+            ?: emptyList(),
     )
 
     fun event(doc: DocumentSnapshot): GameEvent {

@@ -165,7 +165,25 @@ private class MockGame(
             playingSeconds = t,
             paused = false,
             stats = timeline.statsAt(t),
+            draft = mockDraft(),
         )
+    }
+
+    /** Draft inventat però estable per a cada partida (els jugadors no surten: el mock no en té). */
+    private fun mockDraft(): Draft {
+        val pool = MOCK_CHAMPIONS.shuffled(Random(id.hashCode())).take(4 * Draft.SLOTS)
+        // Icones de Data Dragon: als campions del mock n'hi ha prou de treure espais i apòstrofs.
+        fun icon(champion: String) =
+            "https://ddragon.leagueoflegends.com/cdn/16.20.1/img/champion/${champion.filter { it.isLetter() }}.png"
+        fun team(t: Team, offset: Int) = DraftTeam(
+            teamId = t.id,
+            bans = pool.subList(offset, offset + Draft.SLOTS).map { DraftBan(it, icon(it)) },
+            picks = pool.subList(offset + 2 * Draft.SLOTS, offset + 3 * Draft.SLOTS)
+                .zip(listOf("top", "jungle", "mid", "bot", "support")) { champion, role ->
+                    DraftPick(champion, "", role, icon(champion))
+                },
+        )
+        return Draft(patch = "16.20", complete = true, blue = team(blue, 0), red = team(red, Draft.SLOTS))
     }
 
     fun events(elapsed: Int): List<GameEvent> {
@@ -188,6 +206,12 @@ private class MockGame(
             .reversed()
     }
 }
+
+private val MOCK_CHAMPIONS = listOf(
+    "Ahri", "Azir", "Corki", "Ezreal", "Gnar", "Jax", "Jayce", "K'Sante", "Kalista", "Lee Sin",
+    "Leona", "Lulu", "Nami", "Nautilus", "Orianna", "Rakan", "Rell", "Renekton", "Rumble", "Sejuani",
+    "Skarner", "Syndra", "Taliyah", "Varus", "Vi", "Viego", "Xayah", "Yone", "Zeri", "Ziggs",
+)
 
 private data class Counts(
     val kills: Int = 0,

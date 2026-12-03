@@ -45,7 +45,12 @@
     <string name="game_winner">Victòria de %1$s</string>
     <string name="spoilers_hidden_title">Resultats amagats</string>
     <string name="spoilers_hidden_message">Pots desactivar aquesta opció al teu perfil.</string>
+    <string name="tab_details">Detalls</string>
     <string name="timeline">Cronologia</string>
+    <string name="draft_title">Draft</string>
+    <string name="draft_in_progress">En curs</string>
+    <string name="draft_patch">Parxe %1$s</string>
+    <string name="draft_bans">Bans</string>
     <string name="no_events">Encara no hi ha esdeveniments.</string>
     <string name="stat_kills">Morts</string>
     <string name="stat_gold">Or</string>

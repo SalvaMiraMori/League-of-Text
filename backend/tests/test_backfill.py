@@ -128,3 +128,14 @@ def test_save_writes_the_same_documents_as_the_live_backend(monkeypatch):
 @pytest.mark.parametrize("value, expected", [("2026-11-14T19:00:00Z", "2026-11-14"), ("", "")])
 def test_day(value, expected):
     assert backfill._day(value) == expected
+
+
+def test_imported_game_keeps_the_draft():
+    from test_grid import with_draft
+
+    bo1, st = finished_series(GEN, fmt="Bo1")
+    st["games"] = [with_draft(g) for g in st["games"]]
+    imported = backfill.build_completed_match(bo1, st)
+    game = imported.games[0]
+    assert [e.type for e in game.events] == ["draft", "game_start", "game_end"]
+    assert game.game.draft["complete"] and game.game.draft["patch"] == "16.20"

@@ -41,7 +41,12 @@
     <string name="game_winner">Victoria de %1$s</string>
     <string name="spoilers_hidden_title">Resultados ocultos</string>
     <string name="spoilers_hidden_message">Puedes desactivar esta opción en tu perfil.</string>
+    <string name="tab_details">Detalles</string>
     <string name="timeline">Cronología</string>
+    <string name="draft_title">Draft</string>
+    <string name="draft_in_progress">En curso</string>
+    <string name="draft_patch">Parche %1$s</string>
+    <string name="draft_bans">Baneos</string>
     <string name="no_events">Todavía no hay eventos.</string>
     <string name="stat_kills">Asesinatos</string>
     <string name="stat_gold">Oro</string>

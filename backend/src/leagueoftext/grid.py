@@ -30,7 +30,8 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from . import config
+from . import champions, config
+from .positions import role_from_items
 from .lolesports import format_timestamp, format_window_time, next_window_start, parse_timestamp  # noqa: F401
 
 log = logging.getLogger(__name__)
@@ -113,6 +114,13 @@ query SeriesState($id: ID!) {
       paused
       startedAt
       clock { currentSeconds }
+      titleVersion { name }
+      draftActions {
+        sequenceNumber
+        type
+        drafter { id }
+        draftable { id name }
+      }
       teams {
         id
         name
@@ -125,7 +133,8 @@ query SeriesState($id: ID!) {
         players {
           id
           name
-          character { name }
+          character { id name }
+          inventory { items { name } }
           kills
           deaths
           killAssistsGiven
@@ -436,6 +445,69 @@ def _team_metadata(team: dict, offset: int) -> dict:
     }
 
 
+#: Picks de cada equip que té un draft complet.
+DRAFT_PICKS_PER_TEAM = 5
+
+
+def draft_from_game(game: dict, blue: dict, red: dict) -> dict | None:
+    """Draft del joc (bans i picks de cada equip, en ordre) a partir de ``draftActions``.
+
+    Retorna ``None`` si GRID encara no en dona cap acció. El jugador de cada pick es busca a
+    ``players[].character`` (pel mateix id de campió); mentre el joc no ha carregat pot faltar.
+    Els picks surten en ordre de draft, amb ``itemRole`` (posició segons els objectes, vegeu
+    :mod:`positions`): :meth:`Game.update_draft` els ordena per posició. Cada pick i cada ban porta
+    ``image``, la icona del campió a Data Dragon (vegeu :mod:`champions`).
+    """
+    actions = sorted(game.get("draftActions") or [], key=lambda a: int(a.get("sequenceNumber") or 0))
+    if not actions:
+        return None
+    side_of = {str(blue.get("id", "")): "blue", str(red.get("id", "")): "red"}
+    players: dict[str, dict] = {}
+    for team in (blue, red):
+        for player in team.get("players") or []:
+            character = player.get("character") or {}
+            for key in (character.get("id"), character.get("name")):
+                if key:
+                    players[str(key)] = player
+    patch = (game.get("titleVersion") or {}).get("name") or ""
+    version = champions.version_for(patch)
+    teams = {
+        side: {"teamId": str(team.get("id", "")), "bans": [], "picks": []}
+        for side, team in (("blue", blue), ("red", red))
+    }
+    order = []
+    for action in actions:
+        side = side_of.get(str((action.get("drafter") or {}).get("id", "")))
+        kind = action.get("type")
+        if side is None or kind not in ("ban", "pick"):
+            continue
+        draftable = action.get("draftable") or {}
+        champion = draftable.get("name") or ""
+        order.append({"seq": int(action.get("sequenceNumber") or 0), "type": kind, "side": side, "champion": champion})
+        image = champions.icon_url(champion, version)
+        if kind == "ban":
+            teams[side]["bans"].append({"champion": champion, "image": image})
+            continue
+        player = players.get(str(draftable.get("id") or "")) or players.get(champion) or {}
+        items = [item.get("name") or "" for item in (player.get("inventory") or {}).get("items") or []]
+        teams[side]["picks"].append(
+            {
+                "champion": champion,
+                "image": image,
+                "player": player.get("name") or "",
+                "playerId": str(player.get("id") or ""),
+                "itemRole": role_from_items(items),
+            }
+        )
+    return {
+        "patch": patch,
+        "complete": all(len(teams[side]["picks"]) >= DRAFT_PICKS_PER_TEAM for side in teams),
+        "blue": teams["blue"],
+        "red": teams["red"],
+        "actions": order,
+    }
+
+
 def game_to_window(state: dict, game: dict, previous_frame: dict | None = None) -> dict:
     """Converteix un joc de Series State en una finestra de ``livestats`` d'un sol fotograma."""
     sides = {(t.get("side") or "").lower(): t for t in game.get("teams") or []}
@@ -464,6 +536,8 @@ def game_to_window(state: dict, game: dict, previous_frame: dict | None = None) 
         "esportsGameId": game_id_for(str(state.get("id", "")), int(game.get("sequenceNumber", 0))),
         "gridGameId": game.get("id"),
         "gameMetadata": {"blueTeamMetadata": _team_metadata(blue, 0), "redTeamMetadata": _team_metadata(red, 5)},
+        # No forma part de livestats: només GRID dona el draft (vegeu Game.update_draft).
+        "draft": draft_from_game(game, blue, red),
         "frames": [frame],
     }
 

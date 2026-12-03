@@ -5,7 +5,7 @@ les notificacions), però sense enviar res per FCM. Ho fa servir ``scripts/impor
 
 Com que GRID només dona l'estat final de cada joc (no la seqüència d'esdeveniments), la
 cronologia de cada joc té només l'inici i el final; les estadístiques del joc (kills, or,
-torres, dracs, barons, inhibidors) són les finals.
+torres, dracs, barons, inhibidors) són les finals. El draft sí que és complet (``draftActions``).
 """
 from __future__ import annotations
 
@@ -55,6 +55,8 @@ def build_completed_game(match: Match, state: dict, game_state: dict) -> tuple[O
     game = Game.start(match.match_id, game_id, window, game_number, match.team_codes())
     game.drain_events()  # els esdeveniments de "inici tardà" tindrien totes l'hora del final
     game.seq = 0
+    game.draft_notified = False  # (les posicions dels jugadors surten dels objectes finals)
+    game._announce_draft()  # el draft (si GRID el té) surt primer a la cronologia
 
     number_text = f"game {game_number} " if game_number > 0 else ""
     game.playing_seconds = 0

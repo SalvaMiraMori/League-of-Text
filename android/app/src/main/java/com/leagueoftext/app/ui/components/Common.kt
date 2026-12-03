@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -148,6 +149,8 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
 /**
  * Capçalera d'un dia que es pot plegar i desplegar amb un toc.
  * Mostra quants partits té el dia, perquè es vegi encara que estigui plegat.
+ * Quan està plegat, a més, mostra [collapsedIndicator] (p. ex. els punts de colors
+ * de les competicions, com al calendari) just abans del comptador.
  */
 @Composable
 fun CollapsibleSectionHeader(
@@ -156,6 +159,7 @@ fun CollapsibleSectionHeader(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    collapsedIndicator: (@Composable () -> Unit)? = null,
 ) {
     val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
     Row(
@@ -175,6 +179,10 @@ fun CollapsibleSectionHeader(
             color = RiotColors.TextSecondary,
             modifier = Modifier.weight(1f),
         )
+        if (!expanded && collapsedIndicator != null) {
+            collapsedIndicator()
+            Spacer(Modifier.width(8.dp))
+        }
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))

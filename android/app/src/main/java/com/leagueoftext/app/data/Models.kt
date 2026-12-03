@@ -90,17 +90,59 @@ data class Game(
     val playingSeconds: Int,
     val paused: Boolean,
     val stats: GameStats?,
+    /** Draft de la partida (només amb GRID). En directe es va omplint fins que és complet. */
+    val draft: Draft? = null,
 )
+
+/**
+ * Pick d'un equip: el campió (nom i icona de Data Dragon), el jugador que el juga i la seva
+ * posició (buits si encara no se saben). El backend els envia ordenats per posició: top, jungla,
+ * mid, ADC i suport.
+ */
+data class DraftPick(val champion: String, val player: String, val role: String = "", val image: String = "") {
+    /** Abreviatura de la posició ("TOP", "JGL", "MID", "ADC", "SUP"), o buida. */
+    val roleLabel: String get() = when (role) {
+        "top" -> "TOP"
+        "jungle" -> "JGL"
+        "mid" -> "MID"
+        "bot" -> "ADC"
+        "support" -> "SUP"
+        else -> ""
+    }
+}
+
+/** Campió vetat: el nom (per a l'accessibilitat) i la icona. */
+data class DraftBan(val champion: String, val image: String = "")
+
+data class DraftTeam(
+    val teamId: String,
+    val bans: List<DraftBan>,
+    val picks: List<DraftPick>,
+)
+
+data class Draft(
+    /** Versió del joc, p. ex. "16.20" (buida si no se sap). */
+    val patch: String,
+    val complete: Boolean,
+    val blue: DraftTeam,
+    val red: DraftTeam,
+) {
+    companion object {
+        /** Bans i picks de cada equip en un draft de competició. */
+        const val SLOTS = 5
+    }
+}
 
 enum class EventSide { BLUE, RED }
 
 /** Tipus d'esdeveniment que genera el backend (camp ``type``). */
 enum class EventType {
-    GAME_START, GAME_END, KILL, FIRST_BLOOD, MULTIKILL, TOWER, FIRST_TOWER, INHIBITOR,
+    DRAFT, GAME_START, GAME_END, KILL, FIRST_BLOOD, MULTIKILL, TOWER, FIRST_TOWER, INHIBITOR,
     BARON, DRAGON, ELDER, SOUL, PAUSE, UNPAUSE, OTHER;
 
     companion object {
         fun from(value: String?, text: String): EventType = when (value) {
+            "draft" -> DRAFT
             "game_start" -> GAME_START
             "game_end" -> GAME_END
             "kill" -> KILL
@@ -122,6 +164,7 @@ enum class EventType {
         private fun guessFromText(text: String): EventType {
             val t = text.lowercase()
             return when {
+                "draft complete" in t -> DRAFT
                 "has just started" in t -> GAME_START
                 "wins the game" in t -> GAME_END
                 "first blood" in t -> FIRST_BLOOD

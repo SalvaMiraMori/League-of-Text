@@ -67,19 +67,23 @@ class MatchDetailViewModel(
         games,
         selectedGame,
         events,
-        combine(container.subscriptions.subscriptions, spoilersHidden, manualRefresh.refreshing) { subs, hidden, refreshing ->
-            Triple(matchId in subs, hidden, refreshing)
+        combine(
+            container.subscriptions.subscriptions,
+            spoilersHidden,
+            manualRefresh.refreshing,
+        ) { subs, hidden, refreshing ->
+            Extras(matchId in subs, hidden, refreshing)
         },
-    ) { m, g, selected, e, (subscribed, hidden, refreshing) ->
+    ) { m, g, selected, e, extras ->
         MatchDetailUiState(
             loading = m.loading,
             match = m.value,
             games = g,
             selectedGame = selected,
             events = e,
-            subscribed = subscribed,
-            spoilersHidden = hidden,
-            refreshing = refreshing,
+            subscribed = extras.subscribed,
+            spoilersHidden = extras.spoilersHidden,
+            refreshing = extras.refreshing,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MatchDetailUiState())
 
@@ -99,6 +103,12 @@ class MatchDetailViewModel(
     fun toggleSubscription() {
         container.subscriptions.toggle(matchId)
     }
+
+    private data class Extras(
+        val subscribed: Boolean,
+        val spoilersHidden: Boolean,
+        val refreshing: Boolean,
+    )
 
     private data class Loadable<T>(val value: T, val loading: Boolean = false)
 }

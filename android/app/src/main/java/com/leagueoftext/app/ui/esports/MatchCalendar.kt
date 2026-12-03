@@ -80,12 +80,13 @@ internal fun LazyListScope.calendarItems(
     onSelectDate: (LocalDate) -> Unit,
     onSelectMode: (CalendarMode) -> Unit,
     matchItem: @Composable LazyItemScope.(Match) -> Unit,
+    contentModifier: Modifier = Modifier,
 ) {
     val byDate = sections.associate { it.date to it.matches }
     val dotsByDate = byDate.mapValues { (_, matches) -> calendarDots(matches, singleLeague, leagueOrder) }
 
     item(key = "calendar-controls") {
-        Column(Modifier.padding(top = 12.dp)) {
+        Column(contentModifier.padding(top = 12.dp)) {
             CalendarModeSelector(mode = mode, onSelect = onSelectMode)
             CalendarNavigator(mode = mode, selected = selected, today = today, onSelectDate = onSelectDate)
         }
@@ -94,44 +95,48 @@ internal fun LazyListScope.calendarItems(
     when (mode) {
         CalendarMode.MONTH -> {
             item(key = "calendar-month") {
-                MonthGrid(selected = selected, today = today, byDate = byDate, dotsByDate = dotsByDate, onSelect = onSelectDate)
+                Box(contentModifier) {
+                    MonthGrid(selected = selected, today = today, byDate = byDate, dotsByDate = dotsByDate, onSelect = onSelectDate)
+                }
             }
             item(key = "calendar-month-day-$tab-$selected") {
-                CalendarDayHeader(date = selected, today = today)
+                Box(contentModifier) { CalendarDayHeader(date = selected, today = today) }
             }
             val matches = byDate[selected].orEmpty()
-            if (matches.isEmpty()) noMatches("calendar-month-empty-$selected", R.string.calendar_no_matches_day)
+            if (matches.isEmpty()) noMatches("calendar-month-empty-$selected", R.string.calendar_no_matches_day, contentModifier)
             matchItems(tab, matches, matchItem)
         }
 
         CalendarMode.WEEK -> {
             val week = Formatters.weekOf(selected)
             item(key = "calendar-week") {
-                WeekStrip(
-                    week = week,
-                    selected = selected,
-                    today = today,
-                    byDate = byDate,
-                    dotsByDate = dotsByDate,
-                    onOpenDay = { date ->
-                        onSelectDate(date)
-                        onSelectMode(CalendarMode.DAY)
-                    },
-                )
+                Box(contentModifier) {
+                    WeekStrip(
+                        week = week,
+                        selected = selected,
+                        today = today,
+                        byDate = byDate,
+                        dotsByDate = dotsByDate,
+                        onOpenDay = { date ->
+                            onSelectDate(date)
+                            onSelectMode(CalendarMode.DAY)
+                        },
+                    )
+                }
             }
             val days = week.filter { byDate.containsKey(it) }
-            if (days.isEmpty()) noMatches("calendar-week-empty-${week.first()}", R.string.calendar_no_matches_week)
+            if (days.isEmpty()) noMatches("calendar-week-empty-${week.first()}", R.string.calendar_no_matches_week, contentModifier)
             days.forEach { date ->
-                item(key = "calendar-week-day-$tab-$date") { CalendarDayHeader(date = date, today = today) }
+                item(key = "calendar-week-day-$tab-$date") { Box(contentModifier) { CalendarDayHeader(date = date, today = today) } }
                 matchItems(tab, byDate.getValue(date), matchItem)
             }
         }
 
         CalendarMode.DAY -> {
             val matches = byDate[selected].orEmpty().sortedBy { it.startTime }
-            if (matches.isEmpty()) noMatches("calendar-day-empty-$selected", R.string.calendar_no_matches_day)
+            if (matches.isEmpty()) noMatches("calendar-day-empty-$selected", R.string.calendar_no_matches_day, contentModifier)
             matches.groupBy { Formatters.time(it.startTime) }.forEach { (time, slot) ->
-                item(key = "calendar-slot-$tab-$selected-$time") { TimeSlotHeader(time) }
+                item(key = "calendar-slot-$tab-$selected-$time") { Box(contentModifier) { TimeSlotHeader(time) } }
                 matchItems(tab, slot, matchItem)
             }
         }
@@ -146,14 +151,14 @@ private fun LazyListScope.matchItems(
     items(matches, key = { "$tab-${it.id}" }) { matchItem(it) }
 }
 
-private fun LazyListScope.noMatches(key: String, @StringRes text: Int) {
+private fun LazyListScope.noMatches(key: String, @StringRes text: Int, modifier: Modifier = Modifier) {
     item(key = key) {
         Text(
             text = stringResource(text),
             style = MaterialTheme.typography.bodyMedium,
             color = RiotColors.TextTertiary,
             textAlign = TextAlign.Center,
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 28.dp),
         )
@@ -419,14 +424,14 @@ private fun WeekStrip(
 }
 
 /** Un punt del calendari: color de la competició i mida segons els partits. */
-private data class CalendarDot(val color: Color, val size: Dp)
+internal data class CalendarDot(val color: Color, val size: Dp)
 
 /**
  * Punts d'un dia. Amb una sola competició al filtre, un per partit (fins a tres);
  * si no, un per competició, en l'ordre de la fila de lligues, que creix amb els partits:
  * 1 partit → 4 dp, 2 → 6 dp, 3 o més → 8 dp.
  */
-private fun calendarDots(matches: List<Match>, singleLeague: Boolean, leagueOrder: List<String>): List<CalendarDot> {
+internal fun calendarDots(matches: List<Match>, singleLeague: Boolean, leagueOrder: List<String>): List<CalendarDot> {
     if (matches.isEmpty()) return emptyList()
     val perLeague = matches.groupingBy { match -> match.league?.let(Leagues::canonicalKey) }.eachCount()
     if (singleLeague) {
@@ -446,7 +451,7 @@ private fun calendarDots(matches: List<Match>, singleLeague: Boolean, leagueOrde
 }
 
 @Composable
-private fun MatchDots(dots: List<CalendarDot>, dimmed: Boolean = false) {
+internal fun MatchDots(dots: List<CalendarDot>, dimmed: Boolean = false) {
     Row(
         modifier = Modifier
             .height(8.dp)

@@ -320,6 +320,12 @@ Els valors concrets de `type` (que no són a la documentació) són a la secció
 
 `draftActions` dona els bans i picks per ordre (`sequenceNumber`). `drafter.id` és l'equip i `draftable.name` el campió. El campió de cada jugador també surt a `players[].character.name`.
 
+- `sequenceNumber` arriba com a **text** (`"1"`…`"20"`): cal convertir-lo a número per ordenar.
+- `draftable.id` és el mateix que `players[].character.id`: així es relaciona cada pick amb el jugador.
+- Implementat a `grid.draft_from_game()`: es desa a `Games/{id}.draft` i genera la notificació `draft` (vegeu [`FULL_DE_RUTA.md`](FULL_DE_RUTA.md#1-draft-en-directe)).
+- **Posicions:** `players[].roles` és buit, però els objectes la delaten: cada posició rep una recompensa de missió (`Top Lane Quest Reward`, també dins de `Unleashed Teleport (Top Lane Quest Reward)`; `Jungle Quest Reward`; `Mid Lane Quest Reward`; `Support Quest Reward`). L'ADC no en té cap als objectes. No tots els suports porten la recompensa, però sí l'objecte de suport (`Celestial Opposition`, `Dream Maker`, `Bloodsong`…). Lògica a `positions.py`.
+- **Icones:** GRID no en dona. Surten de Data Dragon (`https://ddragon.leagueoflegends.com/cdn/<parxe>.1/img/champion/<id>.png`); l'id es busca per nom a `champion.json` de la mateixa versió (`champions.py`).
+
 ## Valors reals de LoL
 
 Extrets de les respostes reals de Worlds 2026 (`worlds_series.json` i la final, sèrie `3012986`, Gen.G 1-3 BLG). Cap d'aquests valors no és a la documentació de GRID.
@@ -377,7 +383,7 @@ Worlds
 | `nonPlayerCharacters[].type` | `ATierNPC`, `BTierNPC`, `STierNPC` (genèrics, **no serveixen** per distingir monstres) |
 | `draftActions[]` | 20 per partida. `type`: `ban` / `pick`; `drafter.type`: `team` (l'`id` és el de l'equip); `draftable.type`: `character`, `name`: nom del campió |
 | `players[].character.name` | Nom del campió (`Olaf`) |
-| `players[].roles` | **Buit**: GRID no dona la posició (top, jungla…) |
+| `players[].roles` | **Buit**: GRID no dona la posició (top, jungla…). Es dedueix dels objectes (vegeu [Draft](#draft)). |
 | `players[].inventory.items[].name` | Noms d'objectes en anglès |
 | `titleVersion.name` | Versió del joc (`16.20`) |
 | `games[].duration` | ISO 8601 **amb decimals** (`PT38M55.481S`) |
@@ -446,6 +452,10 @@ Diferències amb l'API de LoL Esports:
 - **4 lectures per minut** com a molt (el límit és 6 per sèrie). Si en una lectura han passat diverses coses, es notifiquen totes de cop.
 - **Inici tardà**: si `GameIsLive` veu el joc quan ja fa estona que ha començat, `Game.start` compara el primer fotograma amb un joc a zero i anuncia el que s'havia perdut. Les kills es donen totals per jugador; la primera sang i la primera torre només s'atribueixen si GRID diu qui les va fer (`firstKill`, `completedFirst`). Si s'havien perdut més de 5 esdeveniments, no s'envien un per un: l'avís d'inici diu «… is already in progress (25:00).» i porta les estadístiques.
 - **Lligues**: de moment Open Access només té Worlds 2026. Quan s'afegeixin la LCK, la LEC… cal comprovar que els noms dels tornejos comencen pel de la lliga.
+
+## Funcionalitats futures
+
+Les propostes de funcionalitats noves que aprofiten aquestes dades (draft, taula de jugadors, gràfic d'or, estadístiques del torneig…) són a [`FULL_DE_RUTA.md`](FULL_DE_RUTA.md).
 
 ## Referències
 

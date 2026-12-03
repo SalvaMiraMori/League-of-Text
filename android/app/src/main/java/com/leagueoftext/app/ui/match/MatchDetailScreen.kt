@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Castle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.filled.Info
@@ -50,13 +51,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -71,8 +78,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import coil.compose.AsyncImage
 import com.leagueoftext.app.R
 import com.leagueoftext.app.appContainer
+import com.leagueoftext.app.data.Draft
+import com.leagueoftext.app.data.DraftTeam
 import com.leagueoftext.app.data.EventSide
 import com.leagueoftext.app.data.EventType
 import com.leagueoftext.app.data.Game
@@ -89,8 +99,9 @@ import com.leagueoftext.app.ui.components.LoadingState
 import com.leagueoftext.app.ui.components.MatchTeamsRow
 import com.leagueoftext.app.ui.components.RefreshableContent
 import com.leagueoftext.app.ui.components.RemoteLogo
-import com.leagueoftext.app.ui.components.SectionHeader
+import com.leagueoftext.app.ui.components.RiotTabs
 import com.leagueoftext.app.ui.components.SubscribeButton
+import com.leagueoftext.app.ui.components.rememberTabSwipe
 import com.leagueoftext.app.ui.theme.RiotColors
 
 @Composable
@@ -186,6 +197,9 @@ private fun ChipButton(content: @Composable () -> Unit) {
     ) { content() }
 }
 
+/** Pestanyes de la partida seleccionada. */
+private enum class MatchTab { DETAILS, TIMELINE }
+
 @Composable
 private fun MatchContent(
     match: Match,
@@ -194,7 +208,22 @@ private fun MatchContent(
     onReveal: () -> Unit,
 ) {
     val hidden = state.spoilersHidden
-    LazyColumn(contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
+    val game = state.selectedGame
+    val notStarted = game == null || (game.state == GameState.UNSTARTED && state.events.isEmpty())
+    // Les pestanyes només hi són quan hi ha alguna cosa a ensenyar (partida començada i sense spoilers amagats).
+    val showTabs = !notStarted && !hidden
+    var tab by rememberSaveable { mutableIntStateOf(MatchTab.DETAILS.ordinal) }
+    val swipe = rememberTabSwipe(
+        selected = tab,
+        count = if (showTabs) MatchTab.entries.size else 1,
+        onSelect = { tab = it },
+    )
+    LazyColumn(
+        contentPadding = PaddingValues(bottom = 32.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .then(swipe.gestures),
+    ) {
         item(key = "teams") {
             Box(Modifier.background(RiotColors.SurfaceHigh)) {
                 MatchTeamsRow(match, scoreHidden = hidden, onRevealScore = onReveal)
@@ -204,30 +233,43 @@ private fun MatchContent(
         item(key = "selector") {
             Column {
                 Spacer(Modifier.height(8.dp))
-                GameSelector(match.bestOf, state.games, state.selectedGame, hidden, onSelectGame)
+                GameSelector(match.bestOf, state.games, game, hidden, onSelectGame)
             }
         }
 
-        val game = state.selectedGame
         when {
-            game == null || (game.state == GameState.UNSTARTED && state.events.isEmpty()) -> item(key = "not-started") {
+            game == null || notStarted -> item(key = "not-started") {
                 EmptyState(Icons.Filled.HourglassEmpty, stringResource(R.string.game_not_started_title), stringResource(R.string.game_not_started_message))
             }
             hidden -> item(key = "hidden") { SpoilerCard(onReveal) }
             else -> {
-                item(key = "scoreboard-${game.id}") { Scoreboard(game, finalStats(state.events)) }
-                item(key = "timeline-header") { SectionHeader(stringResource(R.string.timeline)) }
-                if (state.events.isEmpty()) {
-                    item(key = "no-events") {
-                        Text(
-                            stringResource(R.string.no_events),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = RiotColors.TextSecondary,
-                            modifier = Modifier.padding(horizontal = 20.dp),
-                        )
+                item(key = "tabs") {
+                    RiotTabs(
+                        tabs = listOf(stringResource(R.string.tab_details), stringResource(R.string.timeline)),
+                        selected = tab,
+                        onSelect = swipe::select,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                when (MatchTab.entries[tab]) {
+                    MatchTab.DETAILS -> item(key = "details-${game.id}") {
+                        // Equips, estadístiques i draft en una sola targeta.
+                        GameDetailsCard(game, game.stats ?: finalStats(state.events), game.draft, swipe.content)
+                    }
+                    MatchTab.TIMELINE -> {
+                        if (state.events.isEmpty()) {
+                            item(key = "no-events") {
+                                Text(
+                                    stringResource(R.string.no_events),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = RiotColors.TextSecondary,
+                                    modifier = swipe.content.padding(horizontal = 20.dp, vertical = 16.dp),
+                                )
+                            }
+                        }
+                        items(state.events, key = { "event-${game.id}-${it.id}" }) { event -> EventRow(event, swipe.content) }
                     }
                 }
-                items(state.events, key = { "event-${game.id}-${it.id}" }) { event -> EventRow(event) }
             }
         }
     }
@@ -348,13 +390,16 @@ private fun SpoilerCard(onReveal: () -> Unit) {
     }
 }
 
+/**
+ * Targeta de detalls de la partida: equips, estat i guanyador; a sota les estadístiques (or,
+ * kills, torres...) i, si n'hi ha, el draft amb els picks de cada equip i els bans.
+ */
 @Composable
-private fun Scoreboard(game: Game, fallbackStats: GameStats?) {
-    val stats = game.stats ?: fallbackStats ?: return
+private fun GameDetailsCard(game: Game, stats: GameStats?, draft: Draft?, modifier: Modifier = Modifier) {
     val blueName = game.blueTeam.ifBlank { "BLUE" }
     val redName = game.redTeam.ifBlank { "RED" }
     Column(
-        modifier = Modifier
+        modifier = modifier
             .padding(start = 16.dp, end = 16.dp, top = 16.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
@@ -401,10 +446,147 @@ private fun Scoreboard(game: Game, fallbackStats: GameStats?) {
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        StatsBlock(stats, horizontalPadding = 20.dp)
+        if (stats != null) {
+            Spacer(Modifier.height(12.dp))
+            StatsBlock(stats, horizontalPadding = 20.dp)
+        }
+        // El draft va amb l'estat actual (en directe) o el final (partida acabada).
+        if (draft != null) {
+            HorizontalDivider(color = RiotColors.Divider, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
+            DraftSection(draft, Modifier.padding(horizontal = 20.dp))
+        }
     }
 }
+
+/**
+ * Draft de la partida: els picks de cada equip (icona del campió, posició i jugador) de top a
+ * suport, i a sota els bans en gris. En directe es va omplint; els buits surten com a requadres buits.
+ * El blau va a l'esquerra i el vermell a la dreta, com els noms de la capçalera de la targeta.
+ */
+@Composable
+private fun DraftSection(draft: Draft, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Groups, contentDescription = null, tint = RiotColors.TextTertiary, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.draft_title), style = MaterialTheme.typography.titleSmall, color = RiotColors.TextPrimary)
+            if (!draft.complete) {
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.draft_in_progress), style = MaterialTheme.typography.labelMedium, color = RiotColors.Gold)
+            }
+            Spacer(Modifier.weight(1f))
+            if (draft.patch.isNotBlank()) {
+                Text(stringResource(R.string.draft_patch, draft.patch), style = MaterialTheme.typography.labelMedium, color = RiotColors.TextTertiary)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth()) {
+            DraftPicks(draft.blue, alignEnd = false, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(16.dp))
+            DraftPicks(draft.red, alignEnd = true, modifier = Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(stringResource(R.string.draft_bans), style = MaterialTheme.typography.labelMedium, color = RiotColors.TextTertiary)
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth()) {
+            DraftBans(draft.blue, alignEnd = false, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(16.dp))
+            DraftBans(draft.red, alignEnd = true, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun DraftPicks(team: DraftTeam, alignEnd: Boolean, modifier: Modifier = Modifier) {
+    val align = if (alignEnd) Alignment.End else Alignment.Start
+    Column(modifier, horizontalAlignment = align) {
+        for (index in 0 until maxOf(Draft.SLOTS, team.picks.size)) {
+            val pick = team.picks.getOrNull(index)
+            // Icona a la banda de fora i, al costat, la posició i el jugador (sense el nom del campió).
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!alignEnd) ChampionIcon(pick?.champion.orEmpty(), pick?.image.orEmpty(), size = 40.dp)
+                Column(
+                    horizontalAlignment = align,
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                ) {
+                    val role = pick?.roleLabel.orEmpty()
+                    if (role.isNotEmpty()) {
+                        Text(
+                            role,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = RiotColors.TextTertiary,
+                        )
+                    }
+                    Text(
+                        text = pick?.player?.ifBlank { null } ?: "—",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (pick?.player.isNullOrBlank()) RiotColors.TextTertiary else RiotColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (alignEnd) ChampionIcon(pick?.champion.orEmpty(), pick?.image.orEmpty(), size = 40.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DraftBans(team: DraftTeam, alignEnd: Boolean, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(3.dp, if (alignEnd) Alignment.End else Alignment.Start),
+    ) {
+        for (index in 0 until maxOf(Draft.SLOTS, team.bans.size)) {
+            val ban = team.bans.getOrNull(index)
+            ChampionIcon(ban?.champion.orEmpty(), ban?.image.orEmpty(), size = 22.dp, banned = true)
+        }
+    }
+}
+
+/**
+ * Icona d'un campió (Data Dragon), quadrada amb les cantonades arrodonides. Els bans surten en
+ * gris. Si no hi ha campió (draft en curs) és un requadre buit; si la imatge no carrega, les inicials.
+ */
+@Composable
+private fun ChampionIcon(champion: String, image: String, size: Dp, banned: Boolean = false) {
+    var failed by remember(image) { mutableStateOf(image.isBlank()) }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.22f))
+            .background(RiotColors.Chip),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            champion.isBlank() -> Unit
+            failed -> Text(
+                text = Formatters.initials(champion),
+                color = RiotColors.TextSecondary,
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * 0.34f).sp,
+                maxLines = 1,
+            )
+            else -> AsyncImage(
+                model = image,
+                contentDescription = champion,
+                contentScale = ContentScale.Crop,
+                colorFilter = if (banned) GRAYSCALE else null,
+                alpha = if (banned) 0.7f else 1f,
+                onError = { failed = true },
+                // Les icones de Data Dragon porten un marc fosc dins la imatge: s'amplien i el
+                // requadre arrodonit (clip) en retalla les vores.
+                modifier = Modifier.fillMaxSize().scale(ICON_ZOOM),
+            )
+        }
+    }
+}
+
+/** Ampliació de les icones per amagar-ne el marc fosc (≈6 % de cada costat). */
+private const val ICON_ZOOM = 1.15f
+
+private val GRAYSCALE = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 
 /**
  * Bloc d'estadístiques blau contra vermell, compartit pel resum final i per les notificacions de la cronologia.
@@ -479,14 +661,14 @@ private fun StatRow(
 }
 
 @Composable
-private fun EventRow(event: GameEvent) {
+private fun EventRow(event: GameEvent, modifier: Modifier = Modifier) {
     var expanded by rememberSaveable(event.id) { mutableStateOf(false) }
     val sideColor = when (event.side) {
         EventSide.BLUE -> RiotColors.BlueSide
         EventSide.RED -> RiotColors.RedSide
         null -> RiotColors.Gold
     }
-    Column(Modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -567,6 +749,7 @@ private fun EventStatsCard(event: GameEvent, stats: GameStats) {
 }
 
 private fun EventType.icon(): ImageVector = when (this) {
+    EventType.DRAFT -> Icons.Filled.Groups
     EventType.GAME_START -> Icons.Filled.Flag
     EventType.GAME_END -> Icons.Filled.EmojiEvents
     EventType.KILL -> Icons.Filled.GpsFixed
@@ -583,6 +766,6 @@ private fun EventType.icon(): ImageVector = when (this) {
 }
 
 private fun EventType.isHighlight(): Boolean = this in setOf(
-    EventType.GAME_END, EventType.FIRST_BLOOD, EventType.MULTIKILL, EventType.BARON,
+    EventType.DRAFT, EventType.GAME_END, EventType.FIRST_BLOOD, EventType.MULTIKILL, EventType.BARON,
     EventType.SOUL, EventType.ELDER, EventType.FIRST_TOWER,
 )

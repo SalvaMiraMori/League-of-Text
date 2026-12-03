@@ -55,6 +55,7 @@ La interfície s'inspira en l'app **Riot Mobile**: fons fosc, títols grans, fil
 - Revocar i regenerar les credencials que encara són a l'historial del repositori antic (vegeu [`docs/CANVIS.md`](docs/CANVIS.md)).
 - Fer el desplegament definitiu del backend amb les credencials noves i comprovar-lo durant una jornada de competició real (amb GRID, quan Open Access hi afegeixi lligues; ara només té Worlds 2026).
 - Afegir tests de la interfície de l'app (ara només hi ha tests unitaris de lectura de dades i de lligues).
+- Noves funcionalitats amb les dades de GRID (draft, taula de jugadors, gràfic d'or, estadístiques del torneig…): vegeu el [full de ruta](docs/FULL_DE_RUTA.md).
 
 ## Arquitectura
 

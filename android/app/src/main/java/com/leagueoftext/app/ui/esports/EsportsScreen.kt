@@ -1,6 +1,7 @@
 package com.leagueoftext.app.ui.esports
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +54,7 @@ import com.leagueoftext.app.ui.components.MatchCard
 import com.leagueoftext.app.ui.components.RefreshableContent
 import com.leagueoftext.app.ui.components.RiotTabs
 import com.leagueoftext.app.ui.components.ScreenHeader
+import com.leagueoftext.app.ui.components.rememberTabSwipe
 import com.leagueoftext.app.ui.theme.RiotColors
 import java.time.Instant
 import java.time.LocalDate
@@ -99,6 +101,11 @@ fun EsportsScreen(
     onSelectCalendarMode: (CalendarMode) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
+    val swipe = rememberTabSwipe(
+        selected = state.tab.ordinal,
+        count = EsportsTab.entries.size,
+        onSelect = { onSelectTab(EsportsTab.entries[it]) },
+    )
     LaunchedEffect(state.tab, state.selectedLeagues) { listState.scrollToItem(0) }
 
     // Per defecte només s'obre el dia d'avui (o, si avui no hi ha partits, el primer dia de la llista).
@@ -119,6 +126,7 @@ fun EsportsScreen(
             onClick = if (match.state == MatchState.SCHEDULED) null else ({ onOpenMatch(match.id) }),
             modifier = Modifier
                 .animateItem()
+                .then(swipe.content)
                 .padding(horizontal = 16.dp, vertical = 6.dp),
         )
     }
@@ -127,7 +135,9 @@ fun EsportsScreen(
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = 24.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .then(swipe.gestures),
         ) {
             item(key = "header") {
                 ScreenHeader(title = stringResource(R.string.tab_esports)) {
@@ -163,21 +173,23 @@ fun EsportsScreen(
                         stringResource(R.string.tab_results),
                     ),
                     selected = state.tab.ordinal,
-                    onSelect = { onSelectTab(EsportsTab.entries[it]) },
+                    onSelect = swipe::select,
                     dotTabs = if (state.liveCount > 0) setOf(EsportsTab.LIVE.ordinal) else emptySet(),
                 )
             }
 
             when {
-                state.loading && state.sections.isEmpty() -> item(key = "loading") { LoadingState() }
+                state.loading && state.sections.isEmpty() -> item(key = "loading") { LoadingState(swipe.content) }
                 state.sections.isEmpty() -> item(key = "empty") {
-                    if (state.error) {
-                        EmptyState(Icons.Filled.CloudOff, stringResource(R.string.error_title), stringResource(R.string.error_message))
-                    } else {
-                        when (state.tab) {
-                            EsportsTab.UPCOMING -> EmptyState(Icons.Filled.CalendarMonth, stringResource(R.string.empty_upcoming_title), stringResource(R.string.empty_upcoming_message))
-                            EsportsTab.LIVE -> EmptyState(Icons.Filled.Videocam, stringResource(R.string.empty_live_title), stringResource(R.string.empty_live_message))
-                            EsportsTab.RESULTS -> EmptyState(Icons.Filled.EmojiEvents, stringResource(R.string.empty_results_title), stringResource(R.string.empty_results_message))
+                    Box(swipe.content) {
+                        if (state.error) {
+                            EmptyState(Icons.Filled.CloudOff, stringResource(R.string.error_title), stringResource(R.string.error_message))
+                        } else {
+                            when (state.tab) {
+                                EsportsTab.UPCOMING -> EmptyState(Icons.Filled.CalendarMonth, stringResource(R.string.empty_upcoming_title), stringResource(R.string.empty_upcoming_message))
+                                EsportsTab.LIVE -> EmptyState(Icons.Filled.Videocam, stringResource(R.string.empty_live_title), stringResource(R.string.empty_live_message))
+                                EsportsTab.RESULTS -> EmptyState(Icons.Filled.EmojiEvents, stringResource(R.string.empty_results_title), stringResource(R.string.empty_results_message))
+                            }
                         }
                     }
                 }
@@ -201,9 +213,16 @@ fun EsportsScreen(
                         onSelectDate = { pickedDay = it.toEpochDay() },
                         onSelectMode = onSelectCalendarMode,
                         matchItem = matchItem,
+                        contentModifier = swipe.content,
                     ) else state.sections.forEach { section ->
                         val dayKey = "${state.tab}-${section.date}"
                         val expanded = (section.date == openByDefault) != (dayKey in toggledDays)
+                        // Mateixos punts de colors que als dies del calendari.
+                        val dots = calendarDots(
+                            matches = section.matches,
+                            singleLeague = state.selectedLeagues.size == 1,
+                            leagueOrder = state.leagues.map { it.key },
+                        )
                         item(key = "day-$dayKey") {
                             CollapsibleSectionHeader(
                                 text = Formatters.dayHeader(section.date),
@@ -212,7 +231,8 @@ fun EsportsScreen(
                                 onToggle = {
                                     toggledDays = if (dayKey in toggledDays) toggledDays - dayKey else toggledDays + dayKey
                                 },
-                                modifier = Modifier.animateItem(),
+                                modifier = Modifier.animateItem().then(swipe.content),
+                                collapsedIndicator = { MatchDots(dots = dots) },
                             )
                         }
                         if (expanded) items(section.matches, key = { "${state.tab}-${it.id}" }) { match -> matchItem(match) }

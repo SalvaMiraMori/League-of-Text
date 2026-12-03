@@ -37,7 +37,9 @@ def _poll_grid(game, game_id: str) -> int:
         window = grid.get_game_window(game_id, previous_frame=game.last_frame)
         polls += 1
         if window is not None:
-            game.update(window["frames"][0])
+            frame = window["frames"][0]
+            game.update_draft(window.get("draft"), frame.get("clockSeconds"))
+            game.update(frame)
         if game.ended:
             break
     return polls

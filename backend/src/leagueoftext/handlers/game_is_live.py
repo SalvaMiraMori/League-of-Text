@@ -33,7 +33,13 @@ def lambda_handler(event, context):
 
     match = store.load_match(match_id)
     game_number = int(event.get("gameNumber", match.next_game_number() if match else 0))
-    game = Game.start(match_id, game_id, window, game_number, match.team_codes() if match else None)
+    player_ids = [
+        p.get("esportsPlayerId")
+        for team in window["gameMetadata"].values()
+        for p in (team or {}).get("participantMetadata", [])
+    ]
+    roles = store.load_player_roles(player_ids) if window.get("draft") else {}
+    game = Game.start(match_id, game_id, window, game_number, match.team_codes() if match else None, roles)
 
     events = game.drain_events()
     store.save_game(game, events)

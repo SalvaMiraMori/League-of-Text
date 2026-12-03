@@ -10,8 +10,11 @@ entre ``ScheduledMatches``, ``LiveMatches`` i ``CompletedMatches``)::
         Games/{gameId}
             number, state: unstarted | inProgress | completed, winnerId
             blueTeamId, redTeamId, playingSeconds, paused, stats{blue{...}, red{...}}
+            draft{patch, complete, blue{teamId, bans[{champion, image}], picks[{champion, image, player, role}]}, red{...}, actions[...]}
             engine: estat intern del backend (Game.to_dict)
             Notifications/{seq}: type, text, playingTime, side, stats{...}
+
+    Players/{gridPlayerId}: name, role (top | jungle | mid | bot | support)   (per ordenar el draft)
 
     Users/{uid}: subscribedMatches[...]   (l'escriu l'app)
 """
@@ -33,6 +36,7 @@ log = logging.getLogger(__name__)
 MATCHES = "Matches"
 GAMES = "Games"
 NOTIFICATIONS = "Notifications"
+PLAYERS = "Players"
 
 SCHEDULED = "scheduled"
 LIVE = "live"
@@ -174,6 +178,19 @@ def load_game(match_id: str, game_id: str) -> Optional[Game]:
     return Game.from_dict(data["engine"])
 
 
+def load_player_roles(player_ids: Iterable[str]) -> dict[str, str]:
+    """Posicions conegudes (``Players/{id}.role``) dels jugadors donats."""
+    refs = [db().collection(PLAYERS).document(str(pid)) for pid in player_ids if pid]
+    if not refs:
+        return {}
+    roles = {}
+    for snapshot in db().get_all(refs):
+        role = (snapshot.to_dict() or {}).get("role") if snapshot.exists else None
+        if role:
+            roles[snapshot.id] = role
+    return roles
+
+
 def save_game(game: Game, events: list[GameEvent]) -> None:
     """Desa l'estat del joc i els esdeveniments nous en un sol lot."""
     state = "completed" if game.winner else "inProgress"
@@ -192,11 +209,19 @@ def save_game(game: Game, events: list[GameEvent]) -> None:
             "playingSeconds": int(game.playing_seconds),
             "paused": game.is_paused,
             "stats": game.current_stats(),
+            "draft": game.draft,
             "engine": game.to_dict(),
             "updatedAt": firestore.SERVER_TIMESTAMP,
         },
         merge=True,
     )
+    for player_id, player in game.new_roles.items():
+        batch.set(
+            db().collection(PLAYERS).document(player_id),
+            {**player, "updatedAt": firestore.SERVER_TIMESTAMP},
+            merge=True,
+        )
+    game.new_roles = {}
     notifications = game_ref(game.match_id, game.game_id).collection(NOTIFICATIONS)
     for event in events[:BATCH_LIMIT]:
         batch.set(notifications.document(event.doc_id), {**event.to_firestore(), "createdAt": firestore.SERVER_TIMESTAMP})

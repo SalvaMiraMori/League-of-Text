@@ -387,3 +387,249 @@ def test_late_start_while_paused_or_finished():
     assert game.is_paused
     game = start_late(game_state(clock=1800, finished=True, blue_won=True))
     assert game.ended
+
+
+# --------------------------------------------------------------------------- draft
+
+#: Draft de la final (joc 1): (equip, tipus, campió, jugador que el juga).
+FINAL_DRAFT = [
+    (GEN, "ban", "Nocturne", None), (BLG, "ban", "Qiyana", None), (GEN, "ban", "Orianna", None),
+    (BLG, "ban", "Cassiopeia", None), (GEN, "ban", "Vi", None), (BLG, "ban", "Lulu", None),
+    (GEN, "pick", "Lee Sin", "Canyon"), (BLG, "pick", "Renata Glasc", "ON"), (BLG, "pick", "Kalista", "Viper"),
+    (GEN, "pick", "Syndra", "Chovy"), (GEN, "pick", "Olaf", "Kiin"), (BLG, "pick", "Locke", "Knight"),
+    (BLG, "ban", "Ezreal", None), (GEN, "ban", "Jax", None), (BLG, "ban", "Seraphine", None),
+    (GEN, "ban", "Camille", None), (BLG, "pick", "K'Sante", "Bin"), (GEN, "pick", "Corki", "Ruler"),
+    (GEN, "pick", "Nami", "Duro"), (BLG, "pick", "Jarvan IV", "Xun"),
+]
+#: Als tests els jugadors de BLG es diuen Bin, Xun, Knight, Viper i ON; els de GEN, com a la final.
+DRAFT_PLAYERS = {"ON", "Viper", "Knight", "Bin", "Xun", "Canyon", "Chovy", "Kiin", "Ruler", "Duro"}
+
+
+def with_draft(g, actions=len(FINAL_DRAFT), assigned=True, patch="16.20"):
+    """Afegeix les ``actions`` primeres accions del draft (desordenades, com pot arribar de GRID).
+
+    Amb ``assigned`` els jugadors ja tenen el campió (el joc ha carregat); si no, encara no.
+    """
+    g = copy.deepcopy(g)
+    g["titleVersion"] = {"name": patch}
+    g["draftActions"] = [
+        {"sequenceNumber": str(n), "type": kind, "drafter": {"id": team_id, "type": "team"},
+         "draftable": {"id": f"champ-{champion}", "type": "character", "name": champion}}
+        for n, (team_id, kind, champion, _) in enumerate(FINAL_DRAFT[:actions], start=1)
+    ][::-1]
+    champions = {player: champion for _, kind, champion, player in FINAL_DRAFT if player}
+    for t in g["teams"]:
+        for p in t["players"]:
+            p["character"] = {"id": f"champ-{champions[p['name']]}", "name": champions[p["name"]]} if assigned else None
+    return g
+
+
+def test_draft_from_game_orders_actions_and_finds_players():
+    window = window_at(with_draft(game_state(clock=0)), "2026-11-14T19:50:00.000Z")
+    draft = window["draft"]
+    assert draft["patch"] == "16.20" and draft["complete"] is True
+    assert draft["blue"]["teamId"] == GEN and draft["red"]["teamId"] == BLG
+    assert [b["champion"] for b in draft["blue"]["bans"]] == ["Nocturne", "Orianna", "Vi", "Jax", "Camille"]
+    assert [b["champion"] for b in draft["red"]["bans"]] == ["Qiyana", "Cassiopeia", "Lulu", "Ezreal", "Seraphine"]
+    ddragon = "https://ddragon.leagueoflegends.com/cdn/16.20.1/img/champion/"
+    assert draft["blue"]["bans"][0]["image"] == ddragon + "Nocturne.png"
+    assert draft["blue"]["picks"][0]["image"] == ddragon + "LeeSin.png"
+    assert draft["red"]["picks"][0]["image"] == ddragon + "Renata.png"
+    assert [(p["champion"], p["player"]) for p in draft["blue"]["picks"]] == [
+        ("Lee Sin", "Canyon"), ("Syndra", "Chovy"), ("Olaf", "Kiin"), ("Corki", "Ruler"), ("Nami", "Duro"),
+    ]
+    assert [a["seq"] for a in draft["actions"]] == list(range(1, 21))
+    assert draft["actions"][7] == {"seq": 8, "type": "pick", "side": "red", "champion": "Renata Glasc"}
+
+
+def test_draft_is_none_without_actions_and_incomplete_while_picking():
+    assert window_at(game_state(), "2026-11-14T19:50:00.000Z")["draft"] is None
+    draft = window_at(with_draft(game_state(), actions=9, assigned=False), "2026-11-14T19:50:00.000Z")["draft"]
+    assert draft["complete"] is False
+    assert [p["champion"] for p in draft["red"]["picks"]] == ["Renata Glasc", "Kalista"]
+    assert draft["red"]["picks"][0]["player"] == ""
+
+
+def test_draft_is_announced_once_when_complete():
+    codes = {GEN: "GEN", BLG: "BLG"}
+    # El joc es veu durant el draft (9 accions): es desa, però no s'anuncia.
+    g = with_draft(game_state(clock=0), actions=9, assigned=False)
+    game = Game.start("3012986", "3012986-1", window_at(g, "2026-11-14T19:50:00.000Z"), 1, codes)
+    assert [e.type for e in game.drain_events()] == ["game_start"]
+    assert len(game.draft["actions"]) == 9 and not game.draft_notified
+
+    # Picks complets però sense jugadors assignats i el joc a 0:00: encara s'espera.
+    game.update_draft(window_at(with_draft(game_state(clock=0), assigned=False), "2026-11-14T19:52:00.000Z")["draft"])
+    assert game.drain_events() == []
+
+    # Ja se sap qui juga cada campió: una sola notificació, a 00:00 i sense marcador.
+    game = Game.from_dict(copy.deepcopy(game.to_dict()))
+    game.update_draft(window_at(with_draft(game_state(clock=0)), "2026-11-14T19:53:00.000Z")["draft"])
+    events = game.drain_events()
+    assert [(e.seq, e.type, e.playing_time) for e in events] == [(2, "draft", "00:00")]
+    assert events[0].text == (
+        "Draft complete! (patch 16.20)\n"
+        "GEN: Lee Sin (Canyon), Syndra (Chovy), Olaf (Kiin), Corki (Ruler), Nami (Duro)\n"
+        "BLG: Renata Glasc (ON), Kalista (Viper), Locke (Knight), K'Sante (Bin), Jarvan IV (Xun)\n"
+        "Bans: GEN Nocturne, Orianna, Vi, Jax, Camille · BLG Qiyana, Cassiopeia, Lulu, Ezreal, Seraphine"
+    )
+    assert events[0].push_body() == events[0].text
+
+    game = Game.from_dict(copy.deepcopy(game.to_dict()))
+    game.update_draft(window_at(with_draft(game_state(clock=60)), "2026-11-14T19:55:00.000Z")["draft"])
+    assert game.drain_events() == [] and game.draft["complete"]
+
+
+def test_draft_without_players_is_announced_once_the_game_runs():
+    game = start_late(with_draft(game_state(clock=0), assigned=False))
+    assert [e.type for e in game.drain_events()] == ["game_start"]
+    g = with_draft(game_state(clock=30), assigned=False)
+    window = window_at(g, "2026-11-14T20:02:00.000Z", game.last_frame)
+    game.update_draft(window["draft"], window["frames"][0]["clockSeconds"])
+    events = game.drain_events()
+    assert [e.type for e in events] == ["draft"]
+    assert "GEN: Lee Sin, Syndra, Olaf, Corki, Nami" in events[0].text
+
+
+def test_complete_draft_goes_before_the_game_start():
+    g = with_draft(game_state(clock=420, red_kills={"Knight": 1}, first_kill="Knight"))
+    events = start_late(g).drain_events()
+    assert [(e.seq, e.type, e.playing_time) for e in events] == [
+        (1, "draft", "00:00"), (2, "game_start", "00:00"), (3, "first_blood", "07:00"),
+    ]
+    assert events[0].stats["blue"]["kills"] == 0 and events[0].stats["red"]["kills"] == 0
+
+
+# --------------------------------------------------------------------------- posicions
+
+from leagueoftext import positions  # noqa: E402
+
+#: Objectes reals de la final (joc 1) que delaten la posició.
+ITEMS = {
+    "Kiin": ["Doran's Blade", "Unleashed Teleport (Top Lane Quest Reward)"],
+    "Canyon": ["Black Cleaver", "Jungle Quest Reward"],
+    "Chovy": ["Blackfire Torch", "Mid Lane Quest Reward"],
+    "Ruler": ["Trinity Force", "Infinity Edge"],
+    "Duro": ["Dream Maker", "Echoes of Helia"],
+    "Bin": ["Top Lane Quest Reward"], "Xun": ["Jungle Quest Reward"], "Knight": ["Mid Lane Quest Reward"],
+    "Viper": ["Statikk Shiv"], "ON": ["Celestial Opposition"],
+}
+
+
+def with_items(g, players=ITEMS):
+    for t in g["teams"]:
+        for p in t["players"]:
+            p["inventory"] = {"items": [{"name": n} for n in players.get(p["name"], [])]}
+    return g
+
+
+@pytest.mark.parametrize("items, expected", [
+    (["Unleashed Teleport (Top Lane Quest Reward)"], "top"),
+    (["Jungle Quest Reward"], "jungle"),
+    (["Mid Lane Quest Reward"], "mid"),
+    (["Support Quest Reward"], "support"),
+    (["World Atlas"], "support"),
+    (["Bloodsong", "Tunneler"], "support"),
+    (["Scorchclaw Pup"], "jungle"),
+    (["Doran's Blade", "Infinity Edge"], ""),
+    ([], ""),
+])
+def test_role_from_items(items, expected):
+    assert positions.role_from_items(items) == expected
+
+
+def test_order_picks_uses_items_then_known_roles_then_elimination():
+    picks = [{"playerId": p, "itemRole": r} for p, r in
+             (("sup", "support"), ("jg", ""), ("adc", ""), ("mid", "mid"), ("top", ""))]
+    ordered = positions.order_picks(picks, {"jg": "jungle", "top": "top"})
+    assert [(p["playerId"], p["role"]) for p in ordered] == [
+        ("top", "top"), ("jg", "jungle"), ("mid", "mid"), ("adc", "bot"), ("sup", "support"),
+    ]
+    assert all("itemRole" not in p for p in ordered)
+
+
+def test_order_picks_items_win_over_known_roles_and_unknowns_fill_free_slots():
+    # Kiin juga de mid aquesta partida (objectes), encara que se'l coneixia com a top.
+    picks = [{"playerId": "a", "itemRole": ""}, {"playerId": "kiin", "itemRole": "mid"},
+             {"playerId": "b", "itemRole": ""}, {"playerId": "c", "itemRole": "support"}, {"playerId": "d", "itemRole": ""}]
+    ordered = positions.order_picks(picks, {"kiin": "top"})
+    # No se sap on van a, b i d: ocupen top, jungla i ADC per ordre de pick, sense posició.
+    assert [(p["playerId"], p["role"]) for p in ordered] == [
+        ("a", ""), ("b", ""), ("kiin", "mid"), ("d", ""), ("c", "support"),
+    ]
+
+
+def test_order_picks_while_drafting():
+    picks = [{"playerId": "", "itemRole": ""}, {"playerId": "", "itemRole": ""}]
+    assert [p["role"] for p in positions.order_picks(picks)] == ["", ""]
+
+
+def test_draft_is_ordered_by_position_and_roles_are_learned():
+    g = with_items(with_draft(game_state(clock=1500)))
+    game = start_late(g)
+    blue = game.draft["blue"]["picks"]
+    assert [(p["player"], p["role"]) for p in blue] == [
+        ("Kiin", "top"), ("Canyon", "jungle"), ("Chovy", "mid"), ("Ruler", "bot"), ("Duro", "support"),
+    ]
+    assert [p["player"] for p in game.draft["red"]["picks"]] == ["Bin", "Xun", "Knight", "Viper", "ON"]
+    assert "GEN: Olaf (Kiin), Lee Sin (Canyon), Syndra (Chovy), Corki (Ruler), Nami (Duro)" in game.drain_events()[0].text
+    # Totes 10 posicions s'aprenen (les ADC, per eliminació) per a les partides següents.
+    assert game.new_roles["22090"] == {"name": "Ruler", "role": "bot"}
+    assert len(game.new_roles) == 10
+
+
+def test_known_roles_order_the_draft_before_the_game_starts():
+    roles = {"21335": "top", "21233": "jungle", "22958": "mid", "22090": "bot", "22132": "support"}
+    g = with_draft(game_state(clock=0))
+    game = Game.start("3012986", "3012986-1", window_at(g, "2026-11-14T19:50:00.000Z"), 1,
+                      {GEN: "GEN", BLG: "BLG"}, player_roles=roles)
+    assert [p["player"] for p in game.draft["blue"]["picks"]] == ["Kiin", "Canyon", "Chovy", "Ruler", "Duro"]
+    # BLG no és coneguda: ordre de pick.
+    assert [p["player"] for p in game.draft["red"]["picks"]] == ["ON", "Viper", "Knight", "Bin", "Xun"]
+    assert game.new_roles == {}
+    restored = Game.from_dict(copy.deepcopy(game.to_dict()))
+    assert restored.player_roles == roles
+
+
+# --------------------------------------------------------------------------- icones (Data Dragon)
+
+from leagueoftext import champions  # noqa: E402
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("Lee Sin", "LeeSin"), ("K'Sante", "KSante"), ("Jarvan IV", "JarvanIV"), ("Dr. Mundo", "DrMundo"),
+    ("Wukong", "MonkeyKing"), ("Nunu & Willump", "Nunu"), ("Cho'Gath", "Chogath"), ("Olaf", "Olaf"),
+])
+def test_guess_champion_id(name, expected):
+    assert champions.guess_id(name) == expected
+
+
+@pytest.mark.parametrize("patch, expected", [("16.20", "16.20.1"), ("16.20.1", "16.20.1"), ("", None), (None, None)])
+def test_version_for_patch(patch, expected):
+    assert champions.version_for(patch) == expected  # sense xarxa no hi ha "última versió"
+
+
+def test_icon_url_uses_champion_json_once_per_version(monkeypatch):
+    calls = []
+
+    def fake_get_json(path):
+        calls.append(path)
+        if path == "/api/versions.json":
+            return ["16.23.1", "16.22.1"]
+        return {"data": {"MonkeyKing": {"id": "MonkeyKing", "name": "Wukong"},
+                         "Newchamp": {"id": "Newchamp", "name": "New'Champ the Great"}}}
+
+    monkeypatch.setattr(champions, "_get_json", fake_get_json)
+    base = "https://ddragon.leagueoflegends.com/cdn/16.20.1/img/champion/"
+    assert champions.icon_url("Wukong", "16.20.1") == base + "MonkeyKing.png"
+    assert champions.icon_url("New'Champ the Great", "16.20.1") == base + "Newchamp.png"
+    assert champions.icon_url("Olaf", "16.20.1") == base + "Olaf.png"  # no és al json: es dedueix
+    assert calls == ["/cdn/16.20.1/data/en_US/champion.json"]
+    assert champions.version_for(None) == "16.23.1"
+    assert champions.icon_url("", "16.20.1") == "" and champions.icon_url("Olaf", None) == ""
+
+
+def test_failed_download_is_retried_later(monkeypatch):
+    assert champions.champion_ids("16.20.1") == {}  # sense xarxa (fixture)
+    monkeypatch.setattr(champions, "_get_json", lambda path: {"data": {"Olaf": {"id": "Olaf", "name": "Olaf"}}})
+    assert champions.champion_ids("16.20.1") == {"olaf": "Olaf"}

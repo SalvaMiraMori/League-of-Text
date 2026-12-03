@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Optional
 
 from .lolesports import format_timestamp, parse_timestamp
+from .positions import ROLES, order_picks
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +34,18 @@ PENTAKILL_WINDOW_S = 30
 #: Si en veure el joc per primera vegada ja havien passat més esdeveniments que aquests, no
 #: s'envien un per un: l'avís d'inici diu que el joc ja està en marxa (i porta les estadístiques).
 CATCH_UP_MAX_EVENTS = 5
+
+
+def draft_ready(draft: dict | None, playing_seconds: float = 0) -> bool:
+    """El draft es pot anunciar: tots dos equips tenen els 5 picks i se sap qui juga cada campió.
+
+    GRID assigna els campions als jugadors quan el joc carrega. Si el joc ja corre i encara no
+    se sap, s'anuncia igualment (només amb els campions) perquè la notificació no es perdi.
+    """
+    if not draft or not draft.get("complete"):
+        return False
+    picks = [pick for side in SIDES for pick in (draft.get(side) or {}).get("picks", [])]
+    return all(pick.get("player") for pick in picks) or playing_seconds > 0
 
 
 def format_clock(seconds: float) -> str:
@@ -139,6 +152,8 @@ class GameEvent:
         return f"{self.blue_team} vs {self.red_team} · {self.playing_time}"
 
     def push_body(self) -> str:
+        if self.type == "draft":
+            return self.text  # abans de començar: el marcador seria tot zeros
         blue, red = self.stats[BLUE], self.stats[RED]
         return (
             f"{self.text}\n"
@@ -276,6 +291,13 @@ class Game:
         self.winner_attempts = 0
         self.seq = 0
         self.pending: list[GameEvent] = []
+        self.draft: Optional[dict] = None
+        self.draft_notified = False
+        #: Posició de cada jugador (id de GRID → ``top``/``jungle``/``mid``/``bot``/``support``):
+        #: la coneguda d'altres partides i la que es dedueix dels objectes d'aquesta.
+        self.player_roles: dict[str, str] = {}
+        #: Posicions apreses en aquesta execució que encara no s'han desat a ``Players``.
+        self.new_roles: dict[str, dict] = {}
 
     # ------------------------------------------------------------------ creació / persistència
 
@@ -287,10 +309,12 @@ class Game:
         window: dict,
         game_number: int,
         team_codes: dict[str, str] | None = None,
+        player_roles: dict[str, str] | None = None,
     ) -> "Game":
         """Crea el joc a partir de la primera finestra de ``livestats`` i genera l'avís d'inici.
 
-        ``game_number`` és 0 per a partits al millor d'1 (no es mostra "game 1").
+        ``game_number`` és 0 per a partits al millor d'1 (no es mostra "game 1"). ``player_roles``
+        són les posicions conegudes dels jugadors (per ordenar el draft des del primer moment).
         """
         metadata = window["gameMetadata"]
         first_frame = window["frames"][0]
@@ -299,12 +323,15 @@ class Game:
             RED: Team.from_metadata(metadata["redTeamMetadata"], team_codes),
         }
         game = cls(match_id, game_id, game_number, teams, parse_timestamp(first_frame["rfc460Timestamp"]), first_frame)
+        game.player_roles = dict(player_roles or {})
+        game._set_draft(window.get("draft"))
         number = f"game {game_number} " if game_number > 0 else ""
         title = f"{teams[BLUE].name} vs {teams[RED].name} {number}"
 
         game._catch_up(first_frame)
         missed = game.drain_events()
         game.seq = 0
+        game._announce_draft()  # el draft va abans que la partida
         if len(missed) > CATCH_UP_MAX_EVENTS:
             game._emit("game_start", f"{title}is already in progress ({format_clock(game.playing_seconds)}).")
             return game
@@ -337,6 +364,9 @@ class Game:
         game.winner = data.get("winner")
         game.winner_attempts = int(data.get("winnerAttempts", 0))
         game.seq = int(data.get("seq", 0))
+        game.draft = data.get("draft")
+        game.draft_notified = bool(data.get("draftNotified"))
+        game.player_roles = dict(data.get("playerRoles") or {})
         return game
 
     def to_dict(self) -> dict:
@@ -356,6 +386,9 @@ class Game:
             "winner": self.winner,
             "winnerAttempts": self.winner_attempts,
             "seq": self.seq,
+            "draft": self.draft,
+            "draftNotified": self.draft_notified,
+            "playerRoles": self.player_roles,
         }
 
     @property
@@ -370,6 +403,78 @@ class Game:
             if team.esports_team_id == team_id:
                 return side
         return None
+
+    # ------------------------------------------------------------------ draft
+
+    def update_draft(self, draft: dict | None, clock_seconds: float | None = None) -> None:
+        """Desa el draft més recent (es va omplint) i l'anuncia un sol cop, quan és complet.
+
+        ``clock_seconds`` és el temps de joc de la mateixa lectura: es crida abans de
+        :meth:`update` perquè el draft surti abans que els esdeveniments d'aquella lectura.
+        """
+        if not draft:
+            return
+        self._set_draft(draft)
+        self._announce_draft(clock_seconds)
+
+    def _set_draft(self, draft: dict | None) -> None:
+        """Desa el draft amb els picks de cada equip ordenats per posició (top → suport).
+
+        Les posicions que es dedueixen dels objectes s'aprenen (``player_roles``) i es marquen
+        per desar-les a ``Players`` (``new_roles``), perquè serveixin per a les partides següents.
+        """
+        if not draft:
+            return
+        draft = {**draft}
+        for side in SIDES:
+            team = {**(draft.get(side) or {})}
+            picks = team.get("picks") or []
+            from_items = [pick for pick in picks if pick.get("itemRole") in ROLES]
+            for pick in from_items:
+                self._learn_role(pick, pick["itemRole"])
+            team["picks"] = order_picks(picks, self.player_roles)
+            if len(from_items) >= len(ROLES) - 1:
+                # Amb 4 posicions tretes dels objectes, la cinquena (l'ADC) és segura: també s'aprèn.
+                for pick in team["picks"]:
+                    if pick.get("role"):
+                        self._learn_role(pick, pick["role"])
+            draft[side] = team
+        self.draft = draft
+
+    def _learn_role(self, pick: dict, role: str) -> None:
+        player_id = pick.get("playerId")
+        if player_id and self.player_roles.get(player_id) != role:
+            self.player_roles[player_id] = role
+            self.new_roles[player_id] = {"name": pick.get("player") or "", "role": role}
+
+    def _announce_draft(self, clock_seconds: float | None = None) -> None:
+        playing = max(self.playing_seconds, float(clock_seconds or 0))
+        if self.draft_notified or not draft_ready(self.draft, playing):
+            return
+        self.draft_notified = True
+        playing = self.playing_seconds
+        self.playing_seconds = 0  # el draft és d'abans de començar
+        self._emit("draft", self.draft_text())
+        self.playing_seconds = playing
+        self.pending[-1].stats = {side: TeamStats().to_dict() for side in SIDES}
+
+    def draft_text(self) -> str:
+        """``Draft complete! (patch 16.20)`` + els picks de cada equip per posició (campió i jugador) + els bans."""
+        draft = self.draft or {}
+        patch = draft.get("patch")
+        lines = [f"Draft complete! (patch {patch})" if patch else "Draft complete!"]
+        for side in SIDES:
+            picks = (draft.get(side) or {}).get("picks", [])
+            text = ", ".join(f"{p['champion']} ({p['player']})" if p.get("player") else p["champion"] for p in picks)
+            lines.append(f"{self.teams[side].name}: {text}")
+        def ban_names(side: str) -> str:
+            bans = (draft.get(side) or {}).get("bans", [])
+            names = [b.get("champion", "") if isinstance(b, dict) else b for b in bans]
+            return ", ".join(name for name in names if name) or "-"
+
+        bans = " · ".join(f"{self.teams[side].name} {ban_names(side)}" for side in SIDES)
+        lines.append(f"Bans: {bans}")
+        return "\n".join(lines)
 
     # ------------------------------------------------------------------ actualització
 

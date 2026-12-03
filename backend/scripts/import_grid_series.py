@@ -112,7 +112,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.league:
             item.event["league"].update(name=args.league, slug=grid.league_slug(args.league))
         imported.append(item)
-        print(backfill.summary(item) + f"  ({len(item.games)} jocs)")
+        drafts = sum(1 for g in item.games if g.game.draft)
+        print(backfill.summary(item) + f"  ({len(item.games)} jocs, {drafts} amb draft)")
         for warning in item.warnings:
             print(f"           ⚠ {warning}")
 

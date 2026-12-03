@@ -37,6 +37,10 @@ SCHEDULE_EVENT = {
 class FakeStore:
     def __init__(self):
         self.matches, self.games, self.notifications = {}, {}, {}
+        self.players = {}
+
+    def load_player_roles(self, player_ids):
+        return {pid: self.players[pid]["role"] for pid in player_ids if pid in self.players}
 
     def get_match(self, match_id):
         return self.matches.get(match_id)
@@ -67,6 +71,8 @@ class FakeStore:
 
     def save_game(self, game, events):
         self.games[game.game_id] = game.to_dict()
+        self.players.update(game.new_roles)
+        game.new_roles = {}
         for event in events:
             self.notifications[event.doc_id] = event.to_firestore()
 
@@ -76,7 +82,7 @@ def env(monkeypatch):
     monkeypatch.setenv("DATA_SOURCE", "lolesports")
     fake = FakeStore()
     for name in ("get_match", "upsert_scheduled_match", "mark_match_live", "load_match", "save_match",
-                 "delete_match", "load_game", "save_game"):
+                 "delete_match", "load_game", "save_game", "load_player_roles"):
         monkeypatch.setattr(store, name, getattr(fake, name))
 
     pushes, calls = [], []
@@ -181,7 +187,7 @@ def test_scheduler_builds_arns():
 
 def test_full_match_flow_with_grid(env, monkeypatch):
     """El mateix recorregut amb GRID: Bo3 que GEN guanya 2-0, amb l'API de GRID simulada."""
-    from test_grid import BLG, GEN, game_state, series, state
+    from test_grid import BLG, GEN, game_state, series, state, with_draft
 
     from leagueoftext import grid
 
@@ -221,16 +227,27 @@ def test_full_match_flow_with_grid(env, monkeypatch):
 
     # 5. GameIsLive: espera que el joc 1 aparegui a Series State.
     assert game_is_live.lambda_handler(payload, CONTEXT)["started"] is False
-    current["state"] = state([game_state(1, clock=30)], updated="2099-01-01T10:10:00.000Z", series_id="777")
+    # GRID ja dona el joc durant el draft (12 de 20 accions): es desa, però encara no s'anuncia.
+    # Les posicions dels jugadors de GEN ja es coneixen (Players) d'altres partides.
+    env.store.players = {pid: {"role": role} for pid, role in
+                         (("21335", "top"), ("21233", "jungle"), ("22958", "mid"), ("22090", "bot"), ("22132", "support"))}
+    current["state"] = state([with_draft(game_state(1, clock=0), actions=12, assigned=False)],
+                             updated="2099-01-01T10:10:00.000Z", series_id="777")
     assert game_is_live.lambda_handler(payload, CONTEXT)["started"] is True
     assert env.pushes[-1] == "GEN vs BLG game 1 has just started!"
+    assert len(env.store.games["777-1"]["draft"]["actions"]) == 12
 
     # 6. UpdateGameState: primera sang i final del joc (4 lectures per execució com a màxim).
-    current["state"] = state([game_state(1, clock=400, blue_kills={"Chovy": 1})],
+    # A la mateixa lectura arriben el draft complet i la primera sang: el draft surt primer i un sol cop.
+    current["state"] = state([with_draft(game_state(1, clock=400, blue_kills={"Chovy": 1}))],
                              updated="2099-01-01T10:17:00.000Z", series_id="777")
     result = update_game_state.lambda_handler(env.polling["UpdateGameState-777-1"], CONTEXT)
     assert result["windows"] == grid.POLLS_PER_RUN and result["winner"] is None
-    assert "Chovy got the first blood!\nChovy got a kill." in env.pushes
+    assert env.pushes[-2].startswith("Draft complete! (patch 16.20)\nGEN: Olaf (Kiin), Lee Sin (Canyon)")
+    assert env.pushes[-1] == "Chovy got the first blood!\nChovy got a kill."
+    assert env.store.games["777-1"]["draft"]["complete"] is True
+    assert [p["player"] for p in env.store.games["777-1"]["draft"]["blue"]["picks"]] == [
+        "Kiin", "Canyon", "Chovy", "Ruler", "Duro"]
 
     current["state"] = state([game_state(1, clock=1900, finished=True, blue_won=True, blue_kills={"Chovy": 1},
                                          blue_objectives={"destroyTower": 9, "destroyNexus": 1})],
