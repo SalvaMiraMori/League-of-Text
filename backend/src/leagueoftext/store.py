@@ -11,8 +11,11 @@ entre ``ScheduledMatches``, ``LiveMatches`` i ``CompletedMatches``)::
             number, state: unstarted | inProgress | completed, winnerId
             blueTeamId, redTeamId, playingSeconds, paused, stats{blue{...}, red{...}}
             draft{patch, complete, blue{teamId, bans[{champion, image}], picks[{champion, image, player, role}]}, red{...}, actions[...]}
+            players{blue[...], red[...]}: per posició, {playerId, player, champion, image, role, kills, deaths,
+                assists, level, gold, netWorth, items[{name, image}], kda, killParticipation, visionScore, cs,
+                alive, health, maxHealth, multikills{"2": n…}}   (només GRID)
             engine: estat intern del backend (Game.to_dict)
-            Notifications/{seq}: type, text, playingTime, side, stats{...}
+            Notifications/{seq}: type, text, playingTime, side, stats{...}, players{...} (en aquell moment)
 
     Players/{gridPlayerId}: name, role (top | jungle | mid | bot | support)   (per ordenar el draft)
 
@@ -210,6 +213,7 @@ def save_game(game: Game, events: list[GameEvent]) -> None:
             "paused": game.is_paused,
             "stats": game.current_stats(),
             "draft": game.draft,
+            "players": game.players,
             "engine": game.to_dict(),
             "updatedAt": firestore.SERVER_TIMESTAMP,
         },

@@ -4,9 +4,19 @@ import com.leagueoftext.app.data.DraftBan
 import com.leagueoftext.app.data.DraftPick
 import com.leagueoftext.app.data.EventType
 import com.leagueoftext.app.data.FirestoreParsers
+import com.leagueoftext.app.data.GameEvent
+import com.leagueoftext.app.data.GameStats
 import com.leagueoftext.app.data.MatchState
+import com.leagueoftext.app.data.LineupSlot
+import com.leagueoftext.app.data.PlayerItem
+import com.leagueoftext.app.data.PlayerStats
+import com.leagueoftext.app.data.TeamStats
+import com.leagueoftext.app.data.lineup
 import com.leagueoftext.app.ui.Formatters
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ParsingTest {
@@ -86,5 +96,71 @@ class ParsingTest {
     fun initials() {
         assertEquals("BG", Formatters.initials("Bilibili Gaming"))
         assertEquals("?", Formatters.initials(""))
+    }
+
+    @Test
+    fun playersAreParsedByPosition() {
+        // Com arriba de Firestore: els números poden ser Long o Double i les claus de mapa, text.
+        val players = FirestoreParsers.players(
+            mapOf(
+                "blue" to listOf(
+                    mapOf(
+                        "player" to "Kiin", "champion" to "Olaf", "image" to "https://x/Olaf.png", "role" to "top",
+                        "kills" to 2L, "deaths" to 1L, "assists" to 13L, "level" to 18L, "gold" to 14620L,
+                        "netWorth" to 14000L, "kda" to 15.0, "killParticipation" to 78.9, "visionScore" to 42.6,
+                        "cs" to 245L,
+                        "alive" to false, "health" to 0L, "maxHealth" to 4120L,
+                        "items" to listOf(mapOf("name" to "Stridebreaker", "image" to "https://x/6631.png"), mapOf("name" to "Steel Sigil")),
+                        "multikills" to mapOf("2" to 2L, "3" to 0L),
+                    ),
+                ),
+                "red" to listOf(mapOf("player" to "Bin", "champion" to "K'Sante")),
+            ),
+        )!!
+        val kiin = players.blue.single()
+        assertEquals("TOP", kiin.roleLabel)
+        assertEquals("2/1/13", kiin.kdaLabel)
+        assertEquals(18, kiin.level)
+        assertEquals(245, kiin.cs)
+        assertEquals(false, kiin.alive)
+        assertEquals(listOf(PlayerItem("Stridebreaker", "https://x/6631.png"), PlayerItem("Steel Sigil")), kiin.items)
+        assertEquals(mapOf(2 to 2), kiin.multikills)
+        // Valors per defecte si falten camps.
+        val bin = players.red.single()
+        assertEquals(1, bin.level)
+        assertEquals(true, bin.alive)
+        assertEquals(listOf(kiin to bin), players.matchups)
+        assertNull(FirestoreParsers.players(mapOf("blue" to emptyList<Any>())))
+    }
+
+    @Test
+    fun lineupJoinsDraftAndPlayers() {
+        val picks = listOf(DraftPick("Olaf", "Kiin", "top", "o.png"), DraftPick("Lee Sin", "", "", "l.png"))
+        // Draft en curs i sense jugadors: els picks i buits fins a 5.
+        val drafting = lineup(picks, emptyList(), slots = 5)
+        assertEquals(LineupSlot("Olaf", "o.png", "top", "Kiin"), drafting[0])
+        assertEquals(LineupSlot.EMPTY, drafting[4])
+        // El joc encara no ha carregat (jugadors sense campió): es manté el draft.
+        assertEquals(drafting, lineup(picks, listOf(PlayerStats("Kiin", ""), PlayerStats("Canyon", "")), slots = 5))
+        // Amb els jugadors carregats, les seves dades i estadístiques.
+        val kiin = PlayerStats("Kiin", "Olaf", "o.png", "top", kills = 2)
+        val loaded = lineup(picks, listOf(kiin), slots = 5)
+        assertEquals(kiin, loaded[0].stats)
+        assertEquals("TOP", loaded[0].roleLabel)
+        // Notificacions: només jugadors, sense buits.
+        assertEquals(1, lineup(emptyList(), listOf(kiin)).size)
+    }
+
+    @Test
+    fun draftAndGameStartHaveNoSummary() {
+        val stats = GameStats(TeamStats(), TeamStats())
+        fun event(type: EventType, time: String, withStats: Boolean = true) =
+            GameEvent("1", 1, type, "", time, null, "GEN", "BLG", if (withStats) stats else null)
+        assertFalse(event(EventType.DRAFT, "00:00").hasSummary)
+        assertFalse(event(EventType.GAME_START, "00:00").hasSummary)
+        // Inici tardà: «… is already in progress (25:00).» porta les estadístiques d'aquell moment.
+        assertTrue(event(EventType.GAME_START, "25:00").hasSummary)
+        assertTrue(event(EventType.KILL, "07:00").hasSummary)
+        assertFalse(event(EventType.KILL, "07:00", withStats = false).hasSummary)
     }
 }

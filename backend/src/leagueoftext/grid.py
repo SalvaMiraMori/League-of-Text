@@ -31,7 +31,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from . import champions, config
-from .positions import role_from_items
+from .positions import is_quest_reward, role_from_items
 from .lolesports import format_timestamp, format_window_time, next_window_start, parse_timestamp  # noqa: F401
 
 log = logging.getLogger(__name__)
@@ -138,9 +138,20 @@ query SeriesState($id: ID!) {
           kills
           deaths
           killAssistsGiven
+          netWorth
           firstKill
           multikills { numberOfKills count }
-          ... on GamePlayerStateLol { totalMoneyEarned }
+          ... on GamePlayerStateLol {
+            totalMoneyEarned
+            alive
+            currentHealth
+            maxHealth
+            experiencePoints
+            visionScore
+            kdaRatio
+            killParticipation
+            unitKills { unitName count }
+          }
         }
       }
     }
@@ -508,6 +519,85 @@ def draft_from_game(game: dict, blue: dict, red: dict) -> dict | None:
     }
 
 
+#: Experiència total per arribar a cada nivell (de l'1 al 18): cada nivell costa 100 més que l'anterior.
+LEVEL_XP = [0]
+for _level in range(2, 19):
+    LEVEL_XP.append(LEVEL_XP[-1] + 180 + 100 * (_level - 1))
+del _level
+
+
+def level_from_xp(xp: float | int | None) -> int:
+    """Nivell del campió segons l'experiència acumulada (GRID no dona el nivell): ``280`` -> 2."""
+    total = float(xp or 0)
+    return sum(1 for needed in LEVEL_XP if total >= needed)
+
+
+def _number(value, digits: int = 1) -> float:
+    try:
+        return round(float(value or 0), digits)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+#: Talismans (el setè forat de l'inventari): GRID els barreja amb la resta i van al final.
+TRINKETS = {"stealth ward", "warding totem", "oracle lens", "farsight alteration"}
+
+
+def players_from_game(game: dict, blue: dict, red: dict) -> dict | None:
+    """Estadístiques de cada jugador del joc, per a la secció «Jugadors» de l'app.
+
+    Retorna ``{"blue": [...], "red": [...]}`` (``None`` si GRID encara no dona jugadors). Cada
+    jugador porta ``itemRole`` (posició segons els objectes): :meth:`Game.update_players` els
+    ordena per posició. Les recompenses de missió no són objectes de l'inventari: no es mostren;
+    el talismà va l'últim.
+    """
+    if not (blue.get("players") or red.get("players")):
+        return None
+    version = champions.version_for((game.get("titleVersion") or {}).get("name") or "")
+    result = {}
+    for side, team in (("blue", blue), ("red", red)):
+        players = []
+        for player in _ordered_players(team):
+            champion = (player.get("character") or {}).get("name") or ""
+            names = [item.get("name") or "" for item in (player.get("inventory") or {}).get("items") or []]
+            units = {u.get("unitName"): int(u.get("count") or 0) for u in player.get("unitKills") or []}
+            cs = units.get("minion", 0) + units.get("neutralMinion", 0)  # com al joc: minions i monstres
+            shown = sorted(
+                (name for name in names if name and not is_quest_reward(name)),
+                key=lambda name: name.strip().lower() in TRINKETS,
+            )
+            players.append(
+                {
+                    "playerId": str(player.get("id") or ""),
+                    "player": player.get("name") or "",
+                    "champion": champion,
+                    "image": champions.icon_url(champion, version),
+                    "itemRole": role_from_items(names),
+                    "kills": int(player.get("kills") or 0),
+                    "deaths": int(player.get("deaths") or 0),
+                    "assists": int(player.get("killAssistsGiven") or 0),
+                    "level": level_from_xp(player.get("experiencePoints")),
+                    "gold": int(player.get("totalMoneyEarned") or 0),
+                    "netWorth": int(player.get("netWorth") or 0),
+                    "items": [{"name": name, "image": champions.item_icon_url(name, version)} for name in shown],
+                    "kda": _number(player.get("kdaRatio"), 2),
+                    "killParticipation": _number(player.get("killParticipation")),
+                    "visionScore": _number(player.get("visionScore")),
+                    "cs": cs,
+                    "alive": player.get("alive") is not False,
+                    "health": int(player.get("currentHealth") or 0),
+                    "maxHealth": int(player.get("maxHealth") or 0),
+                    "multikills": {
+                        str(m["numberOfKills"]): int(m.get("count") or 0)
+                        for m in player.get("multikills") or []
+                        if m.get("numberOfKills") and int(m.get("count") or 0) > 0
+                    },
+                }
+            )
+        result[side] = players
+    return result
+
+
 def game_to_window(state: dict, game: dict, previous_frame: dict | None = None) -> dict:
     """Converteix un joc de Series State en una finestra de ``livestats`` d'un sol fotograma."""
     sides = {(t.get("side") or "").lower(): t for t in game.get("teams") or []}
@@ -538,6 +628,8 @@ def game_to_window(state: dict, game: dict, previous_frame: dict | None = None) 
         "gameMetadata": {"blueTeamMetadata": _team_metadata(blue, 0), "redTeamMetadata": _team_metadata(red, 5)},
         # No forma part de livestats: només GRID dona el draft (vegeu Game.update_draft).
         "draft": draft_from_game(game, blue, red),
+        # Tampoc: estadístiques de cada jugador (vegeu Game.update_players).
+        "players": players_from_game(game, blue, red),
         "frames": [frame],
     }
 

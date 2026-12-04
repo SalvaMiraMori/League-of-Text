@@ -13,6 +13,8 @@ Exemples (des de ``backend/``)::
     python scripts/grid_explore.py series --title-id <id de LoL> --tournament World
     python scripts/grid_explore.py result 2881666
     python scripts/grid_explore.py detail 2881666 --out worlds_final.json
+    python scripts/grid_explore.py fields GamePlayerStateLol    # camps d'un tipus de Series State
+    python scripts/grid_explore.py cs 3012986                   # minions (CS) per jugador, si GRID els dona
 
 Límits d'Open Access: Central Data 20 peticions/minut; Series State 180/minut en total i
 6/minut per sèrie. L'script espera entre peticions per no passar-se'n.
@@ -307,6 +309,46 @@ def paginate(url: str, query: str, field: str, variables: dict, max_pages: int =
     return nodes
 
 
+# Esquema: camps d'un tipus (introspecció de GraphQL), per saber què es pot demanar.
+TYPE_FIELDS = """
+query TypeFields($name: String!) {
+  __type(name: $name) {
+    name
+    fields { name type { name kind ofType { name kind ofType { name kind ofType { name kind } } } } }
+  }
+}
+"""
+
+# Minions per jugador. Si ``unitKills`` no existeix als jugadors, GRID respon amb un error de validació.
+PLAYER_CS = """
+query PlayerCs($id: ID!) {
+  seriesState(id: $id) {
+    id
+    games {
+      sequenceNumber
+      clock { currentSeconds }
+      teams {
+        name
+        unitKills { unitName count }
+        players { name character { name } unitKills { unitName count } }
+      }
+    }
+  }
+}
+"""
+
+
+def _type_name(t: dict | None) -> str:
+    """``[UnitKill!]!`` a partir de l'estructura niada de l'introspecció."""
+    if not t:
+        return "?"
+    if t["kind"] == "NON_NULL":
+        return _type_name(t.get("ofType")) + "!"
+    if t["kind"] == "LIST":
+        return f"[{_type_name(t.get('ofType'))}]"
+    return t.get("name") or "?"
+
+
 # --------------------------------------------------------------------------- ordres
 
 
@@ -327,6 +369,11 @@ def run(args: argparse.Namespace):
                 "to": args.date_to,
             },
         )
+    if args.command == "fields":
+        url = CENTRAL_DATA_URL if args.central else SERIES_STATE_URL
+        return graphql(url, TYPE_FIELDS, {"name": args.type_name})["__type"]
+    if args.command == "cs":
+        return graphql(SERIES_STATE_URL, PLAYER_CS, {"id": args.series_id})["seriesState"]
     if args.command in ("result", "detail"):
         return graphql(SERIES_STATE_URL, QUERIES[args.command], {"id": args.series_id})["seriesState"]
     raise GridError(f"Ordre desconeguda: {args.command}")
@@ -348,6 +395,23 @@ def summarize(command: str, data) -> str:
             teams = " vs ".join(p["baseInfo"].get("nameShortened") or p["baseInfo"]["name"] for p in s["teams"])
             lines.append(f"{s['id']:>8}  {s['startTimeScheduled']}  {s['format']['nameShortened']:<4}  {teams}  · {s['tournament']['name']}")
         return "\n".join(lines) + f"\n{len(data)} sèries"
+    if command == "fields":
+        if not data:
+            return "Aquest tipus no existeix a l'esquema."
+        return "\n".join(f"  {f['name']}: {_type_name(f['type'])}" for f in data["fields"] or []) + f"\n{data['name']}"
+    if command == "cs" and data:
+        lines = []
+        for game in data["games"]:
+            minutes = ((game.get("clock") or {}).get("currentSeconds") or 0) / 60
+            lines.append(f"Partida {game['sequenceNumber']} ({minutes:.0f} min)")
+            for team in game["teams"]:
+                for player in team["players"]:
+                    kills = {u["unitName"]: u["count"] for u in player.get("unitKills") or []}
+                    cs = kills.get("minion", 0) + kills.get("neutralMinion", 0)
+                    per_min = f"{cs / minutes:.1f}/min" if minutes else ""
+                    lines.append(f"  {team['name'][:12]:<12} {player['name']:<10} {(player.get('character') or {}).get('name', ''):<14}"
+                                 f" CS {cs:>4} {per_min:>9}  {kills}")
+        return "\n".join(lines)
     if data is None:
         return "Sense dades (la sèrie no existeix o la clau no hi té accés)."
     teams = " - ".join(f"{t['name']} {t['score']}" for t in data["teams"])
@@ -375,6 +439,13 @@ def main(argv: list[str] | None = None) -> int:
     for name, text in (("result", "Marcador i partides d'una sèrie"), ("detail", "Estat complet d'una sèrie")):
         p = sub.add_parser(name, parents=[common], help=text)
         p.add_argument("series_id")
+
+    p = sub.add_parser("fields", parents=[common], help="Camps d'un tipus de l'esquema (per defecte, de Series State)")
+    p.add_argument("type_name", nargs="?", default="GamePlayerStateLol")
+    p.add_argument("--central", action="store_true", help="Busca el tipus a Central Data")
+
+    p = sub.add_parser("cs", parents=[common], help="Minions (CS) de cada jugador d'una sèrie, si GRID els dona")
+    p.add_argument("series_id")
 
     args = parser.parse_args(argv)
     try:

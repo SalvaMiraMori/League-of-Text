@@ -2,7 +2,7 @@
 
 Idees de funcionalitats que es poden fer amb les dades que ja dona l'API de GRID (Open Access), tant per al seguiment en directe com per a les partides acabades. Les consultes i els valors reals de GRID són a [`GRID_API.md`](GRID_API.md).
 
-> **Estat (2/12/2026):** implementada la 1 (draft en directe). La resta són propostes.
+> **Estat (3/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors) i la part de jugadors de la 9 (resum de la partida). La resta són propostes.
 
 ## Punt de partida
 
@@ -15,7 +15,7 @@ Llegenda d'esforç: **baix** (camp ja a la consulta, només desar-lo i mostrar-l
 | # | Funcionalitat | Dades de GRID | Esforç |
 |---|---|---|---|
 | 1 | Draft en directe ✅ | `draftActions`, `titleVersion` | Baix |
-| 2 | Taula de jugadors | `players[]` (`GamePlayerStateLol`) | Baix |
+| 2 | Taula de jugadors ✅ | `players[]` (`GamePlayerStateLol`) | Baix |
 | 3 | Gràfic de diferència d'or | `moneyDifference`, `netWorth` | Mitjà |
 | 4 | Objectius secundaris i «primers» | `objectives[]`, `completedFirst` | Baix |
 | 5 | Ànima de drac | `dragonTypes` (ja desat) | Baix |
@@ -54,6 +54,19 @@ Per a cada jugador: `character.name`, kills/morts/assistències, `netWorth`, `in
 - Taula semblant a la de la retransmissió: campió, KDA, or i objectes.
 - Amb `alive`, jugadors morts en gris (aproximat: una lectura cada 15 s i 5 min de retard).
 - **Limitació:** `roles` arriba buit. La posició ja es dedueix per al draft (`positions.py` i `Players/{id}.role`): es pot reaprofitar.
+
+**Implementat (3/12/2026):**
+
+- **Backend:** la consulta de Series State demana també `netWorth`, `alive`, `currentHealth`, `maxHealth`, `experiencePoints`, `visionScore`, `kdaRatio`, `killParticipation` i `unitKills`. `grid.players_from_game()` en fa `players{blue[…], red[…]}`, i `Game.update_players()` ordena cada equip per posició amb la mateixa lògica que el draft. Es desa a `Games/{id}.players` a cada lectura i **a cada notificació** (`Notifications/{seq}.players`, l'estat d'aquella lectura), excepte la del draft i la d'inici.
+- **Per jugador:** `player`, `champion`, `image`, `role`, `kills`, `deaths`, `assists`, `level`, `gold` (`totalMoneyEarned`), `netWorth`, `items[{name, image}]`, `kda`, `killParticipation`, `visionScore`, `cs`, `alive`, `health`, `maxHealth` i `multikills{"2": n…}`.
+- **CS:** `unitKills` del jugador, `minion` + `neutralMinion` (com al joc; els guards no compten). Surt a la comparació detallada (sense CS per minut). Comprovat amb la final: ADC 9,6-11,7 CS/min, mid i top 7-9, suports 27-78 en total; el CS dels junglers és gairebé tot `neutralMinion`.
+- **Diferències (com a la retransmissió):** a la fila plegada hi ha el nom i, a sota, el K/M/A, i l'or total del jugador (en daurat) centrat verticalment i tocant al centre, tots dos en columnes d'amplada fixa i amb xifres monoespai perquè quedin alineats d'una fila a l'altra ; al mig, també centrada verticalment i sense el nom de la posició, la diferència d'or entre els dos jugadors en una pastilla amb una marca del color de l'equip que va davant, apuntant cap al seu costat. A la comparació detallada no hi ha etiquetes: els objectes van sols a la primera línia, i cada altre camp porta la seva icona als dos laterals de la línia, el valor de cada jugador al costat i, al mig, la mateixa diferència (nivell, or, or actual, CS, KDA, participació i visió); el valor del que va davant surt en negreta. Multikills i vida no tenen diferència.
+- **Nivell:** GRID no el dona; es calcula amb l'experiència i la taula de LoL (`grid.level_from_xp`: 280 XP per al nivell 2, cada nivell 100 més que l'anterior, 18 360 per al 18).
+- **Objectes:** les recompenses de missió de posició no són objectes de l'inventari i no es mostren; el talismà (Oracle Lens, Farsight Alteration…) va l'últim. La icona surt de Data Dragon: l'id es busca pel nom a `item.json` de la versió del parxe (`champions.item_icon_url`), preferint el de la Clau de la Invocadora. Si no hi és, l'app en mostra les inicials.
+- **Sense dany:** `damageDealt` inclou el dany a monstres i estructures (els junglers en tenen més que ningú), de manera que no és comparable al «dany a campions» de la retransmissió.
+- **App:** secció «Draft i jugadors» al detall de la partida, que junta el draft i els jugadors: una fila per posició amb el jugador blau a l'esquerra i el vermell a la dreta (icona del campió, nom i, quan GRID ja dona les estadístiques, el nivell, el K/M/A, l'or i la diferència d'or), i els bans a sota. Durant el draft, les files són els picks (amb buits) i no s'amplien; quan el joc carrega i tots els jugadors tenen campió, passen a les dades dels jugadors (`lineup()` a `Models.kt`). Tocant una fila amb estadístiques s'amplia amb la comparació dels dos jugadors: objectes, nivell, or total, CS, KDA, participació en kills i visió. **En directe** també l'or actual, les multikills i la vida, i els jugadors morts surten en gris; **en una partida acabada** això s'omet.
+- **Detall de cada notificació:** en obrir una notificació de la cronologia surt una targeta tan ampla com la de detalls de la partida (16 dp de marge a cada costat, sense el sagnat del text de la notificació) i, sota les estadístiques, les mateixes files de jugadors que al resum, amb els jugadors en aquell moment, en format de directe. La de final de partida fa servir el format de partida acabada. Les notificacions del draft i de l'inici no es despleguen (tot seria 0), excepte l'avís d'inici tardà («… is already in progress (25:00).»), que porta les estadístiques d'aquell moment (`GameEvent.hasSummary`).
+- **Partits importats:** `import_grid_series.py` desa els jugadors finals al joc i a la notificació de final. Cal tornar-lo a executar perquè els partits ja importats els tinguin.
 
 ### 3. Gràfic de diferència d'or
 
@@ -97,7 +110,7 @@ Amb tots els tipus nous, l'usuari hauria de poder triar al Perfil quins avisos v
 
 ### 9. Resum de la partida i MVP
 
-- Taula de jugadors final amb objectes acabats, dany i visió.
+- Taula de jugadors final amb objectes acabats i visió ✅ (vegeu el punt 2; sense el dany, per la limitació de `damageDealt`).
 - MVP propi, p. ex. combinant KDA, participació en kills i percentatge del dany de l'equip.
 - Draft de cada partida de la sèrie i costat triat per cada equip.
 
@@ -135,6 +148,6 @@ Si `valid` és `false` o `productServiceLevels` no és `FULL`, mostrar «dades i
 
 Totes tres són visibles i aprofiten dades que ja arriben:
 
-1. **Draft i taula de jugadors (1, 2, 9):** ampliar el que `grid.py` desa a `Games/{id}` (p. ex. `draft` i `players`) i mostrar-ho al detall.
+1. **Draft i taula de jugadors (1, 2, 9):** ✅ fet (`Games/{id}.draft` i `Games/{id}.players`). Queda l'MVP de la 9.
 2. **Gràfic d'or (3):** desar un punt per minut a `UpdateGameState`.
 3. **Estadístiques de Worlds 2026 (10):** script per lots sobre les 46 sèries.

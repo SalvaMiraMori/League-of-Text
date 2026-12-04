@@ -10,6 +10,9 @@ L'adreça d'una icona és ``https://ddragon.leagueoflegends.com/cdn/<versió>/im
 
 Si Data Dragon no respon, l'id es dedueix del nom (sense espais, apòstrofs ni punts) amb una
 petita llista d'excepcions, per no deixar el draft sense icones.
+
+Els **objectes** van igual (``/img/item/<id>.png``), però l'id és un número que només surt
+d'``item.json``: si Data Dragon no respon, o l'objecte no hi és, l'objecte es queda sense icona.
 """
 from __future__ import annotations
 
@@ -38,6 +41,7 @@ EXCEPTIONS = {
 }
 
 _ids: dict[str, dict[str, str]] = {}  # versió -> {nom en minúscula: id}
+_item_ids: dict[str, dict[str, str]] = {}  # versió -> {nom de l'objecte en minúscula: id}
 _latest: list[str] = []
 
 
@@ -93,3 +97,38 @@ def icon_url(name: str, version: str | None) -> str:
         return ""
     champion_id = champion_ids(version).get(name.strip().lower()) or guess_id(name)
     return f"{DDRAGON}/cdn/{version}/img/champion/{champion_id}.png"
+
+
+def item_ids(version: str) -> dict[str, str]:
+    """``{nom de l'objecte en minúscula: id}`` d'``item.json``. Buit si no s'ha pogut baixar.
+
+    Alguns noms es repeteixen (versions d'altres mapes o modes): es prefereix el de la Clau
+    de la Invocadora (mapa 11).
+    """
+    if version in _item_ids:
+        return _item_ids[version]
+    try:
+        data = _get_json(f"/cdn/{version}/data/en_US/item.json")["data"]
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        log.warning("No s'han pogut llegir els objectes de Data Dragon %s: %s", version, exc)
+        return {}
+    ids: dict[str, str] = {}
+    rift: set[str] = set()
+    for item_id, item in sorted(data.items(), key=lambda entry: int(entry[0]) if entry[0].isdigit() else 0):
+        name = (item.get("name") or "").strip().lower()
+        on_rift = bool((item.get("maps") or {}).get("11"))
+        if not name or name in rift or (name in ids and not on_rift):
+            continue
+        ids[name] = item_id
+        if on_rift:
+            rift.add(name)
+    _item_ids[version] = ids
+    return ids
+
+
+def item_icon_url(name: str, version: str | None) -> str:
+    """Adreça de la icona de l'objecte, o ``""`` si no se sap quin és."""
+    if not name or not version:
+        return ""
+    item_id = item_ids(version).get(name.strip().lower())
+    return f"{DDRAGON}/cdn/{version}/img/item/{item_id}.png" if item_id else ""

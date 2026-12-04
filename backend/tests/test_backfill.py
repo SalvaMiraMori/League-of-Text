@@ -139,3 +139,11 @@ def test_imported_game_keeps_the_draft():
     game = imported.games[0]
     assert [e.type for e in game.events] == ["draft", "game_start", "game_end"]
     assert game.game.draft["complete"] and game.game.draft["patch"] == "16.20"
+
+
+def test_imported_game_has_the_final_players():
+    s, st = finished_series(GEN, fmt="Bo1")
+    game = backfill.build_completed_match(s, st).games[0]
+    assert len(game.game.players["blue"]) == 5 and len(game.game.players["red"]) == 5
+    start, end = game.events
+    assert start.players is None and end.players == game.game.players

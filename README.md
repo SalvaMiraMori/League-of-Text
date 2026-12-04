@@ -36,7 +36,7 @@ La interfície s'inspira en l'app **Riot Mobile**: fons fosc, títols grans, fil
 
 ## Estat actual
 
-*Novembre de 2026 · versió 2.2*
+*Desembre de 2026 · versió 2.2*
 
 **Fet i funcionant**
 
@@ -49,13 +49,14 @@ La interfície s'inspira en l'app **Riot Mobile**: fons fosc, títols grans, fil
 - **Migració del model antic** (`backend/scripts/migrate_legacy_collections.py`): reconstrueix el marcador i el guanyador dels partits acabats (el backend antic no desava l'última victòria), descarta els partits obsolets, estalvia quota de Firestore i es pot reprendre. L'opció `--scores-only` corregeix només els marcadors de partits ja migrats.
 - **Compilació actualitzada:** Kotlin 2.4.21, AGP 9.5.3 i Gradle 9.9.2, amb el dimoni de Gradle sobre JDK 25.
 - **Dades oficials de GRID:** el backend llegeix els partits de l'API oficial de GRID (Riot Games Open Access) per defecte, amb l'API de LoL Esports com a alternativa (`DATA_SOURCE`). Vegeu [`docs/GRID_API.md`](docs/GRID_API.md).
+- **Draft i jugadors (GRID):** al detall de la partida, una sola secció amb una fila per posició i els dos equips cara a cara, i els bans a sota. Durant la selecció de campions es va omplint amb els picks (i arriba una notificació quan el draft és complet); quan la partida carrega, cada fila mostra també el nivell, el K/M/A, l'or i, al mig, la diferència d'or marcada cap al jugador que va davant (com a la retransmissió). Tocant-la s'amplia la comparació, amb la diferència a cada camp: objectes, or, CS, KDA, participació en kills i visió, i en directe també l'or actual, les multikills i la vida (els morts surten en gris). El detall de cada notificació mostra els jugadors en aquell moment.
 
 **Pendent**
 
 - Revocar i regenerar les credencials que encara són a l'historial del repositori antic (vegeu [`docs/CANVIS.md`](docs/CANVIS.md)).
 - Fer el desplegament definitiu del backend amb les credencials noves i comprovar-lo durant una jornada de competició real (amb GRID, quan Open Access hi afegeixi lligues; ara només té Worlds 2026).
 - Afegir tests de la interfície de l'app (ara només hi ha tests unitaris de lectura de dades i de lligues).
-- Noves funcionalitats amb les dades de GRID (draft, taula de jugadors, gràfic d'or, estadístiques del torneig…): vegeu el [full de ruta](docs/FULL_DE_RUTA.md).
+- Més funcionalitats amb les dades de GRID (gràfic d'or, objectius secundaris, estadístiques del torneig…): vegeu el [full de ruta](docs/FULL_DE_RUTA.md).
 
 ## Arquitectura
 
@@ -109,8 +110,9 @@ docs/                    Documentació addicional
 | Ruta | Contingut |
 |---|---|
 | `Matches/{matchId}` | `state` (`scheduled` · `live` · `completed`), `startTime`, `bestOf`, `league`, `blockName`, `teams`, `score`, `winnerId` |
-| `Matches/{matchId}/Games/{gameId}` | `number`, `state`, `winnerId`, equips, temps de joc i estadístiques en directe (`stats.blue`, `stats.red`) |
-| `…/Games/{gameId}/Notifications/{seq}` | `type`, `text`, `playingTime`, `side` i estadístiques en aquell moment |
+| `Matches/{matchId}/Games/{gameId}` | `number`, `state`, `winnerId`, equips, temps de joc, estadístiques en directe (`stats.blue`, `stats.red`) i, amb GRID, el draft (`draft`) i els jugadors per posició (`players.blue`, `players.red`) |
+| `…/Games/{gameId}/Notifications/{seq}` | `type`, `text`, `playingTime`, `side`, i estadístiques i jugadors en aquell moment |
+| `Players/{gridPlayerId}` | `name` i `role` (posició apresa dels objectes, per ordenar el draft i els jugadors) |
 | `Users/{uid}` | `subscribedMatches` (només el pot llegir i escriure el mateix usuari) |
 
 Si tens dades del model antic (`ScheduledMatches`, `LiveMatches`, `CompletedMatches`), copia-les amb `backend/scripts/migrate_legacy_collections.py` (per defecte fa una simulació; afegeix `--apply` per escriure). Si es talla, es pot tornar a executar i continua on era. L'app també sap llegir les notificacions antigues.
@@ -173,9 +175,9 @@ La plantilla crea les sis Lambdes (Python 3.12, x86_64), la capa amb `firebase-a
 
 Variables opcionals: `DATA_SOURCE` (`grid` o `lolesports`, per defecte `grid`), `GRID_TITLE_ID` (si no, es consulta), `LEAGUES` (lligues separades per comes), `SCHEDULE_HORIZON_DAYS` (14), `WATCH_BEFORE_MINUTES` (60).
 
-Per explorar l'API de GRID sense desplegar res: `python backend/scripts/grid_explore.py --help`.
+Per explorar l'API de GRID sense desplegar res: `python backend/scripts/grid_explore.py --help`. Amb `fields` es veuen els camps que es poden demanar d'un tipus (p. ex. `GamePlayerStateLol`) i amb `cs <sèrie>`, els minions de cada jugador.
 
-Per importar a Firestore partits que ja s'han jugat (p. ex. el Mundial 2026): `python backend/scripts/import_grid_series.py` (simulació) i després amb `--apply`. Vegeu [`docs/GRID_API.md`](docs/GRID_API.md#importar-partits-ja-jugats).
+Per importar a Firestore partits que ja s'han jugat (p. ex. el Mundial 2026): `python backend/scripts/import_grid_series.py` (simulació) i després amb `--apply`. Si GRID no respon a temps amb alguna sèrie, l'script la torna a provar, continua amb la resta i al final diu com repetir les que han fallat. Vegeu [`docs/GRID_API.md`](docs/GRID_API.md#importar-partits-ja-jugats).
 
 ## Tecnologies
 

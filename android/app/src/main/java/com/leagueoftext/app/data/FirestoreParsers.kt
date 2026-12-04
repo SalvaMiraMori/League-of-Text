@@ -75,6 +75,7 @@ internal object FirestoreParsers {
         paused = doc.getBoolean("paused") ?: false,
         stats = (doc.get("stats") as? Map<*, *>)?.let { gameStats(it) },
         draft = (doc.get("draft") as? Map<*, *>)?.let { draft(it) },
+        players = (doc.get("players") as? Map<*, *>)?.let { players(it) },
     )
 
     /** Camp `draft` del joc (vegeu `grid.draft_from_game` al backend). */
@@ -107,6 +108,42 @@ internal object FirestoreParsers {
             ?: emptyList(),
     )
 
+    /** Camp `players` del joc o d'una notificació (vegeu `grid.players_from_game` al backend). */
+    fun players(map: Map<*, *>): GamePlayers? {
+        fun side(key: String) = (map[key] as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.let(::playerStats) }.orEmpty()
+        val players = GamePlayers(side("blue"), side("red"))
+        return players.takeIf { it.blue.isNotEmpty() || it.red.isNotEmpty() }
+    }
+
+    private fun playerStats(map: Map<*, *>) = PlayerStats(
+        player = map.string("player"),
+        champion = map.string("champion"),
+        image = map.string("image"),
+        role = map.string("role"),
+        kills = map.int("kills"),
+        deaths = map.int("deaths"),
+        assists = map.int("assists"),
+        level = map.int("level").coerceAtLeast(1),
+        gold = map.int("gold"),
+        netWorth = map.int("netWorth"),
+        items = (map["items"] as? List<*>)?.mapNotNull { item ->
+            (item as? Map<*, *>)?.let { PlayerItem(it.string("name"), it.string("image")) }
+        }.orEmpty(),
+        kda = map.double("kda"),
+        killParticipation = map.double("killParticipation"),
+        visionScore = map.double("visionScore"),
+        cs = map.int("cs"),
+        alive = map["alive"] as? Boolean ?: true,
+        health = map.int("health"),
+        maxHealth = map.int("maxHealth"),
+        // Firestore desa les claus dels mapes com a text: {"2": 1, "3": 1}.
+        multikills = (map["multikills"] as? Map<*, *>)?.entries?.mapNotNull { entry ->
+            val size = (entry.key as? String)?.toIntOrNull() ?: return@mapNotNull null
+            val count = (entry.value as? Number)?.toInt() ?: 0
+            if (count > 0) size to count else null
+        }?.toMap().orEmpty(),
+    )
+
     fun event(doc: DocumentSnapshot): GameEvent {
         val text = doc.getString("text").orEmpty().trim()
         val playingTime = doc.getString("playingTime") ?: doc.id
@@ -127,6 +164,7 @@ internal object FirestoreParsers {
             blueTeam = doc.getString("blueSideTeam").orEmpty(),
             redTeam = doc.getString("redSideTeam").orEmpty(),
             stats = stats,
+            players = (doc.get("players") as? Map<*, *>)?.let { players(it) },
         )
     }
 
@@ -187,4 +225,5 @@ internal object FirestoreParsers {
 
     private fun Map<*, *>.string(key: String): String = (this[key] as? String).orEmpty()
     private fun Map<*, *>.int(key: String): Int = (this[key] as? Number)?.toInt() ?: 0
+    private fun Map<*, *>.double(key: String): Double = (this[key] as? Number)?.toDouble() ?: 0.0
 }

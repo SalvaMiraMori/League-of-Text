@@ -31,6 +31,11 @@ SUPPORT_ITEMS = {
 JUNGLE_ITEMS = {"gustwalker hatchling", "mosstomper seedling", "scorchclaw pup"}
 
 
+def is_quest_reward(name: str) -> bool:
+    """Recompensa de missió de posició (no és un objecte de l'inventari, sinó una millora)."""
+    return bool(_QUEST.search(name or ""))
+
+
 def role_from_items(items: Iterable[str]) -> str:
     """Posició segons els objectes (noms en anglès de GRID), o ``""`` si no se'n pot saber."""
     for name in items:

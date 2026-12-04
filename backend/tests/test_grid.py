@@ -633,3 +633,102 @@ def test_failed_download_is_retried_later(monkeypatch):
     assert champions.champion_ids("16.20.1") == {}  # sense xarxa (fixture)
     monkeypatch.setattr(champions, "_get_json", lambda path: {"data": {"Olaf": {"id": "Olaf", "name": "Olaf"}}})
     assert champions.champion_ids("16.20.1") == {"olaf": "Olaf"}
+
+
+# --------------------------------------------------------------------------- jugadors
+
+@pytest.mark.parametrize("xp, level", [(0, 1), (279, 1), (280, 2), (659, 2), (660, 3), (18359, 17), (18360, 18),
+                                       (24850, 18), (None, 1)])
+def test_level_from_xp(xp, level):
+    assert grid.level_from_xp(xp) == level
+
+
+def with_player_stats(g):
+    """Afegeix els camps propis de LoL que dona GRID a cada jugador (valors de la final)."""
+    for t in g["teams"]:
+        for p in t["players"]:
+            p.update({"netWorth": 14000, "totalMoneyEarned": 14620, "alive": p["name"] != "Viper",
+                      "currentHealth": 0 if p["name"] == "Viper" else 2132, "maxHealth": 4120,
+                      "experiencePoints": 24850, "visionScore": 42.62425231933594, "kdaRatio": 15.0,
+                      "killParticipation": 78.94736842105263,
+                      "unitKills": [{"unitName": "minion", "count": 210}, {"unitName": "neutralMinion", "count": 15},
+                                    {"unitName": "ward", "count": 9}]})
+    return g
+
+
+def test_players_from_game_has_the_stats_of_each_player():
+    g = with_player_stats(with_items(with_draft(game_state(clock=1500, blue_kills={"Ruler": 3},
+                                                           blue_multi={"Ruler": {2: 1, 3: 0}}))))
+    kiin = next(p for p in g["teams"][1]["players"] if p["name"] == "Kiin")
+    kiin["inventory"]["items"].insert(0, {"name": "Oracle Lens"})  # GRID barreja el talismà amb la resta
+    players = window_at(g, "2026-11-14T20:20:00.000Z")["players"]
+    assert [p["player"] for p in players["blue"]] == ["Canyon", "Kiin", "Ruler", "Duro", "Chovy"]  # per id
+    kiin = players["blue"][1]
+    assert kiin == {
+        "playerId": "21335", "player": "Kiin", "champion": "Olaf",
+        "image": "https://ddragon.leagueoflegends.com/cdn/16.20.1/img/champion/Olaf.png",
+        "itemRole": "top", "kills": 0, "deaths": 0, "assists": 0, "level": 18, "gold": 14620, "netWorth": 14000,
+        # La recompensa de missió no és a l'inventari i el talismà va l'últim; sense Data Dragon, sense icona.
+        "items": [{"name": "Doran's Blade", "image": ""}, {"name": "Oracle Lens", "image": ""}],
+        "kda": 15.0, "killParticipation": 78.9, "visionScore": 42.6,
+        "cs": 225,  # 210 minions + 15 monstres (els guards no compten)
+        "alive": True, "health": 2132, "maxHealth": 4120, "multikills": {},
+    }
+    assert players["blue"][2]["multikills"] == {"2": 1}  # només les que han passat
+    assert next(p for p in players["red"] if p["player"] == "Viper")["alive"] is False
+
+
+def test_players_from_game_without_players():
+    g = game_state()
+    for t in g["teams"]:
+        t["players"] = []
+    assert window_at(g, "2026-11-14T19:50:00.000Z")["players"] is None
+
+
+def test_item_icon_url_prefers_summoners_rift(monkeypatch):
+    monkeypatch.setattr(champions, "_get_json", lambda path: {"data": {
+        "3031": {"name": "Infinity Edge", "maps": {"11": True}},
+        "223031": {"name": "Infinity Edge", "maps": {"11": False, "30": True}},
+        "1001": {"name": "Boots", "maps": {"12": True}},
+        "1002": {"name": "Boots", "maps": {"11": True}},
+    }})
+    base = "https://ddragon.leagueoflegends.com/cdn/16.20.1/img/item/"
+    assert champions.item_icon_url("Infinity Edge", "16.20.1") == base + "3031.png"
+    assert champions.item_icon_url("boots", "16.20.1") == base + "1002.png"
+    assert champions.item_icon_url("Unleashed Teleport (Top Lane Quest Reward)", "16.20.1") == ""
+    assert champions.item_icon_url("Boots", None) == ""
+
+
+def test_players_are_ordered_by_position_and_go_with_each_event():
+    g = with_player_stats(with_items(with_draft(game_state(clock=1500))))
+    game = start_late(g)
+    assert [(p["player"], p["role"]) for p in game.players["blue"]] == [
+        ("Kiin", "top"), ("Canyon", "jungle"), ("Chovy", "mid"), ("Ruler", "bot"), ("Duro", "support"),
+    ]
+    assert [p["player"] for p in game.players["red"]] == ["Bin", "Xun", "Knight", "Viper", "ON"]
+    assert all("itemRole" not in p for side in ("blue", "red") for p in game.players[side])
+    # El draft i l'inici no porten jugadors (són d'abans que la partida es mogui).
+    assert [(e.type, e.players is None) for e in game.drain_events()] == [("draft", True), ("game_start", True)]
+
+    # Lectura nova: els esdeveniments porten els jugadors d'aquella mateixa lectura.
+    g = with_player_stats(with_items(with_draft(game_state(clock=1560, blue_kills={"Chovy": 1}))))
+    window = window_at(g, "2026-11-14T20:02:00.000Z", game.last_frame)
+    game.update_players(window["players"])
+    game.update(window["frames"][0])
+    event = game.drain_events()[0]
+    assert event.type == "first_blood" and event.players["blue"][2]["kills"] == 1
+    assert event.to_firestore()["players"] == game.players
+
+    restored = Game.from_dict(copy.deepcopy(game.to_dict()))
+    assert restored.players == game.players
+    game.update_players(None)  # una lectura sense dades no esborra els jugadors
+    assert game.players == restored.players
+
+
+def test_players_use_known_roles_before_the_items_say_anything():
+    roles = {"21335": "top", "21233": "jungle", "22958": "mid", "22090": "bot", "22132": "support"}
+    game = Game.start("3012986", "3012986-1", window_at(game_state(clock=60), "2026-11-14T19:55:00.000Z"), 1,
+                      {GEN: "GEN", BLG: "BLG"}, player_roles=roles)
+    assert [p["player"] for p in game.players["blue"]] == ["Kiin", "Canyon", "Chovy", "Ruler", "Duro"]
+    assert [p["role"] for p in game.players["red"]] == ["", "", "", "", ""]
+    assert "players" not in game.drain_events()[0].to_firestore()

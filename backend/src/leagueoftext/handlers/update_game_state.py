@@ -39,6 +39,7 @@ def _poll_grid(game, game_id: str) -> int:
         if window is not None:
             frame = window["frames"][0]
             game.update_draft(window.get("draft"), frame.get("clockSeconds"))
+            game.update_players(window.get("players"))
             game.update(frame)
         if game.ended:
             break

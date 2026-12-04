@@ -29,9 +29,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend" / "src"))
 
+import requests  # noqa: E402
+
 from leagueoftext import backfill, grid  # noqa: E402
 
 SERIES_STATE_PAUSE_S = 0.4  # Open Access: 180 peticions/minut a Series State
+#: Temps màxim per llegir la resposta de GRID. El backend en directe espera 20 s, però l'estat
+#: sencer d'una sèrie acabada (p. ex. un Bo5) pot trigar més, sobretot si GRID va carregat.
+READ_TIMEOUT_S = 60
+#: Intents per sèrie (cadascun ja fa fins a 4 peticions: la sessió de grid.py reintenta) i espera
+#: abans de tornar-ho a provar (segons).
+ATTEMPTS = 2
+RETRY_WAIT_S = (30,)
 
 
 def load_env() -> None:
@@ -70,6 +79,20 @@ def select_series(args) -> list[dict]:
     return selected
 
 
+def fetch_state(series_id: str) -> dict | None:
+    """Estat final d'una sèrie, amb reintents si GRID no respon a temps. Llança l'últim error."""
+    for attempt in range(ATTEMPTS):
+        try:
+            return grid.get_series_state(series_id)
+        except (grid.GridError, requests.RequestException) as exc:
+            if attempt == ATTEMPTS - 1:
+                raise
+            wait = RETRY_WAIT_S[min(attempt, len(RETRY_WAIT_S) - 1)]
+            print(f"{series_id:>9}  GRID no respon ({type(exc).__name__}); es torna a provar d'aquí a {wait} s…")
+            time.sleep(wait)
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Importa partits ja jugats des de GRID a Firestore")
     parser.add_argument("--tournament", default="Worlds - 2026", help="Text que ha de contenir el nom del torneig")
@@ -85,25 +108,28 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     load_env()
+    grid.TIMEOUT = (grid.TIMEOUT[0], READ_TIMEOUT_S)
     if not os.environ.get("GRID_API_KEY"):
         print("Falta GRID_API_KEY (variable d'entorn o .env a l'arrel del repositori).", file=sys.stderr)
         return 1
 
     try:
         series_list = select_series(args)
-    except grid.GridError as exc:
+    except (grid.GridError, requests.RequestException) as exc:
         print(f"Error de GRID: {exc}", file=sys.stderr)
         return 1
     print(f"{len(series_list)} sèries trobades\n")
 
-    imported, skipped = [], []
+    imported, skipped, failed = [], [], []
     for index, series in enumerate(series_list):
         if index:
             time.sleep(SERIES_STATE_PAUSE_S)
         try:
-            state = grid.get_series_state(series["id"])
-        except grid.GridError as exc:
-            skipped.append((series["id"], str(exc)))
+            state = fetch_state(series["id"])
+        except (grid.GridError, requests.RequestException) as exc:
+            # Una sèrie que no respon no atura la resta: es diu al final quines cal repetir.
+            failed.append(series["id"])
+            skipped.append((series["id"], f"GRID no ha respost després de {ATTEMPTS} intents ({type(exc).__name__})"))
             continue
         item = backfill.build_completed_match(series, state)
         if item is None:
@@ -120,6 +146,9 @@ def main(argv: list[str] | None = None) -> int:
     for series_id, reason in skipped:
         print(f"{series_id:>9}  omesa: {reason}")
     print(f"\n{len(imported)} partits per importar, {len(skipped)} omesos")
+    if failed:
+        print("Per tornar-ho a provar només amb les que han fallat:")
+        print(f"  python scripts/import_grid_series.py --series {' '.join(failed)}" + (" --apply" if args.apply else ""))
 
     if args.out:
         payload = [

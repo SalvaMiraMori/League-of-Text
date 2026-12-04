@@ -29,6 +29,8 @@ SPREE_MESSAGES = {
     7: "is godlike!",
 }
 LEGENDARY = "is legendary!"
+#: Esdeveniments que no porten l'estat dels jugadors: són d'abans que la partida es mogui.
+NO_PLAYERS_EVENTS = ("draft", "game_start")
 MULTIKILL_WINDOW_S = 10
 PENTAKILL_WINDOW_S = 30
 #: Si en veure el joc per primera vegada ja havien passat més esdeveniments que aquests, no
@@ -124,6 +126,8 @@ class GameEvent:
     blue_team: str
     red_team: str
     stats: dict
+    #: Estat de cada jugador en el moment de l'esdeveniment (vegeu :meth:`Game.update_players`).
+    players: Optional[dict] = None
 
     @property
     def playing_time(self) -> str:
@@ -136,7 +140,7 @@ class GameEvent:
         return f"{self.seq:05d}"
 
     def to_firestore(self) -> dict:
-        return {
+        data = {
             "seq": self.seq,
             "type": self.type,
             "text": self.text,
@@ -147,6 +151,9 @@ class GameEvent:
             "redSideTeam": self.red_team,
             "stats": self.stats,
         }
+        if self.players:
+            data["players"] = self.players
+        return data
 
     def push_title(self) -> str:
         return f"{self.blue_team} vs {self.red_team} · {self.playing_time}"
@@ -293,6 +300,8 @@ class Game:
         self.pending: list[GameEvent] = []
         self.draft: Optional[dict] = None
         self.draft_notified = False
+        #: Estadístiques de cada jugador (només GRID), per posició: ``{"blue": [...], "red": [...]}``.
+        self.players: Optional[dict] = None
         #: Posició de cada jugador (id de GRID → ``top``/``jungle``/``mid``/``bot``/``support``):
         #: la coneguda d'altres partides i la que es dedueix dels objectes d'aquesta.
         self.player_roles: dict[str, str] = {}
@@ -325,6 +334,7 @@ class Game:
         game = cls(match_id, game_id, game_number, teams, parse_timestamp(first_frame["rfc460Timestamp"]), first_frame)
         game.player_roles = dict(player_roles or {})
         game._set_draft(window.get("draft"))
+        game.update_players(window.get("players"))
         number = f"game {game_number} " if game_number > 0 else ""
         title = f"{teams[BLUE].name} vs {teams[RED].name} {number}"
 
@@ -366,6 +376,7 @@ class Game:
         game.seq = int(data.get("seq", 0))
         game.draft = data.get("draft")
         game.draft_notified = bool(data.get("draftNotified"))
+        game.players = data.get("players")
         game.player_roles = dict(data.get("playerRoles") or {})
         return game
 
@@ -388,6 +399,7 @@ class Game:
             "seq": self.seq,
             "draft": self.draft,
             "draftNotified": self.draft_notified,
+            "players": self.players,
             "playerRoles": self.player_roles,
         }
 
@@ -475,6 +487,25 @@ class Game:
         bans = " · ".join(f"{self.teams[side].name} {ban_names(side)}" for side in SIDES)
         lines.append(f"Bans: {bans}")
         return "\n".join(lines)
+
+    # ------------------------------------------------------------------ jugadors
+
+    def update_players(self, players: dict | None) -> None:
+        """Desa l'estat més recent de cada jugador, ordenat per posició (top → suport).
+
+        La posició és la mateixa que al draft: la dels objectes d'aquesta partida, la que es
+        coneixia del jugador o, si no, per eliminació (vegeu :func:`positions.order_picks`).
+        Es crida abans de :meth:`update` perquè els esdeveniments d'una lectura portin els
+        jugadors d'aquella mateixa lectura.
+        """
+        if not players:
+            return
+        known = dict(self.player_roles)
+        for side in SIDES:
+            for pick in (self.draft or {}).get(side, {}).get("picks") or []:
+                if pick.get("playerId") and pick.get("role"):
+                    known[pick["playerId"]] = pick["role"]
+        self.players = {side: order_picks(list(players.get(side) or []), known) for side in SIDES}
 
     # ------------------------------------------------------------------ actualització
 
@@ -684,6 +715,7 @@ class Game:
             blue_team=self.teams[BLUE].name,
             red_team=self.teams[RED].name,
             stats=self.current_stats(),
+            players=None if event_type in NO_PLAYERS_EVENTS else self.players,
         )
         log.info("[%s] %s %s", self.game_id, event.playing_time, text.replace("\n", " | "))
         self.pending.append(event)

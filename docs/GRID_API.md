@@ -326,6 +326,25 @@ Els valors concrets de `type` (que no són a la documentació) són a la secció
 - **Posicions:** `players[].roles` és buit, però els objectes la delaten: cada posició rep una recompensa de missió (`Top Lane Quest Reward`, també dins de `Unleashed Teleport (Top Lane Quest Reward)`; `Jungle Quest Reward`; `Mid Lane Quest Reward`; `Support Quest Reward`). L'ADC no en té cap als objectes. No tots els suports porten la recompensa, però sí l'objecte de suport (`Celestial Opposition`, `Dream Maker`, `Bloodsong`…). Lògica a `positions.py`.
 - **Icones:** GRID no en dona. Surten de Data Dragon (`https://ddragon.leagueoflegends.com/cdn/<parxe>.1/img/champion/<id>.png`); l'id es busca per nom a `champion.json` de la mateixa versió (`champions.py`).
 
+### Jugadors
+
+Implementat a `grid.players_from_game()` i `Game.update_players()`: es desa a `Games/{id}.players` i a cada notificació (vegeu [`FULL_DE_RUTA.md`](FULL_DE_RUTA.md#2-taula-de-jugadors)). Camps que es fan servir de cada jugador:
+
+| Camp | A l'app | Notes |
+|---|---|---|
+| `kills`, `deaths`, `killAssistsGiven` | K/M/A | |
+| `totalMoneyEarned` | Or total | |
+| `netWorth` | Or actual (només en directe) | Una mica menys que l'or total (14 000 contra 14 620) |
+| `experiencePoints` | Nivell | GRID no dona el nivell: es calcula amb la taula de LoL (`level_from_xp`). L'experiència continua pujant passat el 18 (24 850). |
+| `inventory.items[].name` | Objectes | Inclou el talismà i la recompensa de missió de posició, que no es mostra. Icones d'`item.json` de Data Dragon. |
+| `unitKills` (`minion` + `neutralMinion`) | CS | Comprovat amb `grid_explore.py fields`: existeix a `GamePlayerStateLol`. Els `ward` no compten. |
+| `kdaRatio` | KDA | (K + A) / M; amb 0 morts, K + A (Ruler 7/0/8 → 15,0) |
+| `killParticipation` | Participació | Percentatge (0-100) amb decimals: 78.947… |
+| `visionScore` | Visió | Amb decimals: 42.624… |
+| `alive`, `currentHealth`, `maxHealth` | Viu/mort i vida (només en directe) | Al final de la partida, els de l'equip perdedor surten morts amb vida 0 |
+| `multikills[]` | Multikills (només en directe) | |
+| `damageDealt` | — | **No es fa servir:** inclou monstres i estructures (Canyon 381k, Chovy 224k) |
+
 ## Valors reals de LoL
 
 Extrets de les respostes reals de Worlds 2026 (`worlds_series.json` i la final, sèrie `3012986`, Gen.G 1-3 BLG). Cap d'aquests valors no és a la documentació de GRID.
@@ -384,7 +403,9 @@ Worlds
 | `draftActions[]` | 20 per partida. `type`: `ban` / `pick`; `drafter.type`: `team` (l'`id` és el de l'equip); `draftable.type`: `character`, `name`: nom del campió |
 | `players[].character.name` | Nom del campió (`Olaf`) |
 | `players[].roles` | **Buit**: GRID no dona la posició (top, jungla…). Es dedueix dels objectes (vegeu [Draft](#draft)). |
-| `players[].inventory.items[].name` | Noms d'objectes en anglès |
+| `players[].inventory.items[].name` | Noms d'objectes en anglès, en un ordre que no és el dels forats (el talismà pot sortir enmig) |
+| `players[].damageDealt` | Dany total, **inclosos monstres i estructures** (els junglers en tenen més que ningú) |
+| `players[].experiencePoints` | Experiència acumulada; no hi ha camp de nivell |
 | `titleVersion.name` | Versió del joc (`16.20`) |
 | `games[].duration` | ISO 8601 **amb decimals** (`PT38M55.481S`) |
 | `games[].clock.currentSeconds` | Segons de joc (2336 en una partida de 38:55) |
@@ -400,6 +421,8 @@ python scripts/grid_explore.py tournaments --name World
 python scripts/grid_explore.py series --title-id <id de LoL> --tournament World --out worlds_series.json
 python scripts/grid_explore.py result <id d'una sèrie>
 python scripts/grid_explore.py detail <id de la final> --out worlds_final.json
+python scripts/grid_explore.py fields GamePlayerStateLol   # camps que es poden demanar d'un jugador
+python scripts/grid_explore.py cs <id d'una sèrie>         # minions (CS) per jugador, si GRID els dona
 ```
 
 Comprovat el 20/11/2026: `series` retorna les 46 sèries de Worlds, Series State funciona per a LoL amb la clau d'Open Access i tots els camps de les consultes existeixen. Els únics que surten buits són `streams` i `players[].roles`.
@@ -420,6 +443,7 @@ python scripts/import_grid_series.py --apply    # escriu a Firestore
 
 - Per defecte importa el torneig «Worlds - 2026» (`--tournament`, `--from`, `--to` per a uns altres; `--series <id>` per a sèries concretes).
 - La clau de GRID es llegeix del `.env`. Es pot tornar a executar: els documents tenen els mateixos ids (`3012986`, `3012986-1`…).
+- **Si GRID tarda a respondre:** l'script espera fins a 60 s cada resposta (el backend en directe, 20 s) i torna a provar cada sèrie un cop més al cap de 30 s. Si tot i així no respon, l'omet, continua amb les altres i al final mostra l'ordre per repetir només les que han fallat (`--series <id> …`).
 - **Cronologia:** GRID només dona l'estat final, de manera que cada joc té l'inici i el final (amb la durada real) i les estadístiques finals (kills, or, torres, dracs, barons, inhibidors). No es reconstrueixen les kills ni els objectius un per un, perquè no se sap quan van passar.
 - **Duplicats:** si a Firestore ja hi ha el mateix enfrontament amb un altre id (p. ex. desat per l'API de LoL Esports), l'script l'avisa. Amb `--delete-duplicates` esborra l'antic.
 - Lògica a `backend/src/leagueoftext/backfill.py` (tests a `tests/test_backfill.py`).

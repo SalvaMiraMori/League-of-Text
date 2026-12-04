@@ -166,6 +166,52 @@ private class MockGame(
             paused = false,
             stats = timeline.statsAt(t),
             draft = mockDraft(),
+            players = mockPlayers(t, timeline.statsAt(t)),
+        )
+    }
+
+    /**
+     * Jugadors inventats a partir del draft i de les estadístiques de l'equip en aquell moment:
+     * les kills, les morts i l'or es reparteixen per posició (sempre igual, perquè no recular entre
+     * lectures), i el nivell, els objectes i la visió creixen amb el temps.
+     */
+    private fun mockPlayers(seconds: Int, stats: GameStats): GamePlayers {
+        val draft = mockDraft()
+        fun team(t: Team, picks: List<DraftPick>, own: TeamStats, enemy: TeamStats, offset: Int) =
+            picks.mapIndexed { index, pick ->
+                val kills = (own.kills * KILL_SHARE[index]).toInt()
+                val assists = (own.kills * ASSIST_SHARE[index]).toInt()
+                val level = (1 + seconds / 110 - if (pick.role == "support") 2 else 0).coerceIn(1, 18)
+                val items = MOCK_ITEMS.shuffled(Random(id.hashCode() + offset + index)).take((seconds / 330).coerceAtMost(6))
+                val alive = finished || (seconds / 37 + index * 7 + offset) % 11 != 0
+                val maxHealth = 600 + level * 105
+                PlayerStats(
+                    player = "${t.code} ${pick.roleLabel.lowercase().replaceFirstChar { it.uppercase() }}",
+                    champion = pick.champion,
+                    image = pick.image,
+                    role = pick.role,
+                    kills = kills,
+                    deaths = (enemy.kills * DEATH_SHARE[index]).toInt(),
+                    assists = assists,
+                    level = level,
+                    gold = (own.gold * GOLD_SHARE[index]).toInt(),
+                    netWorth = (own.gold * GOLD_SHARE[index] * 0.93).toInt(),
+                    items = items.map { (itemId, name) -> PlayerItem(name, "$DDRAGON/img/item/$itemId.png") } +
+                        PlayerItem(if (pick.role == "support") "Oracle Lens" else "Farsight Alteration",
+                            "$DDRAGON/img/item/${if (pick.role == "support") 3364 else 3363}.png"),
+                    kda = (kills + assists).toDouble() / maxOf(1, (enemy.kills * DEATH_SHARE[index]).toInt()),
+                    killParticipation = if (own.kills > 0) (kills + assists) * 100.0 / own.kills else 0.0,
+                    visionScore = seconds / 60.0 * if (pick.role == "support") 2.6 else 1.2,
+                    cs = (seconds / 60.0 * CS_PER_MINUTE[index]).toInt(),
+                    alive = alive,
+                    health = if (alive) maxHealth * (40 + (seconds + index * 13) % 60) / 100 else 0,
+                    maxHealth = maxHealth,
+                    multikills = if (kills >= 4) mapOf(2 to kills / 4) + (if (kills >= 7) mapOf(3 to 1) else emptyMap()) else emptyMap(),
+                )
+            }
+        return GamePlayers(
+            blue = team(blue, draft.blue.picks, stats.blue, stats.red, 0),
+            red = team(red, draft.red.picks, stats.red, stats.blue, 5),
         )
     }
 
@@ -201,11 +247,29 @@ private class MockGame(
                     blueTeam = blue.code,
                     redTeam = red.code,
                     stats = event.stats,
+                    players = mockPlayers(event.seconds, event.stats),
                 )
             }
             .reversed()
     }
 }
+
+private const val DDRAGON = "https://ddragon.leagueoflegends.com/cdn/16.20.1"
+
+/** Part de les kills, assistències, morts i or de l'equip per a cada posició (top → suport). */
+private val KILL_SHARE = listOf(0.18, 0.2, 0.26, 0.32, 0.04)
+private val ASSIST_SHARE = listOf(0.35, 0.6, 0.5, 0.4, 0.75)
+private val DEATH_SHARE = listOf(0.2, 0.22, 0.18, 0.2, 0.2)
+private val GOLD_SHARE = listOf(0.21, 0.19, 0.22, 0.25, 0.13)
+private val CS_PER_MINUTE = listOf(8.1, 6.2, 8.6, 9.3, 1.4)
+
+/** Objectes del mock: id de Data Dragon i nom. */
+private val MOCK_ITEMS = listOf(
+    3031 to "Infinity Edge", 3089 to "Rabadon's Deathcap", 3157 to "Zhonya's Hourglass", 3071 to "Black Cleaver",
+    3026 to "Guardian Angel", 3111 to "Mercury's Treads", 3047 to "Plated Steelcaps", 3020 to "Sorcerer's Shoes",
+    3006 to "Berserker's Greaves", 3065 to "Spirit Visage", 3075 to "Thornmail", 3143 to "Randuin's Omen",
+    3036 to "Lord Dominik's Regards", 3094 to "Rapid Firecannon", 3135 to "Void Staff", 3190 to "Locket of the Iron Solari",
+)
 
 private val MOCK_CHAMPIONS = listOf(
     "Ahri", "Azir", "Corki", "Ezreal", "Gnar", "Jax", "Jayce", "K'Sante", "Kalista", "Lee Sin",
