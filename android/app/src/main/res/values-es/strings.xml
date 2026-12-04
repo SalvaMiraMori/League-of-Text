@@ -50,6 +50,8 @@
     <string name="no_events">Todavía no hay eventos.</string>
     <string name="stat_kills">Asesinatos</string>
     <string name="stat_gold">Oro</string>
+    <string name="gold_diff_title">Diferencia de oro</string>
+    <string name="gold_diff_even">Igualado</string>
     <string name="stat_towers">Torres</string>
     <string name="stat_dragons">Dragones</string>
     <string name="stat_barons">Barones</string>

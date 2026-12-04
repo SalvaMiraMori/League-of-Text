@@ -3,6 +3,7 @@ package com.leagueoftext.app.ui.match
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +61,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -91,6 +99,10 @@ import com.leagueoftext.app.data.GameEvent
 import com.leagueoftext.app.data.GamePlayers
 import com.leagueoftext.app.data.GameState
 import com.leagueoftext.app.data.GameStats
+import com.leagueoftext.app.data.GoldMarker
+import com.leagueoftext.app.data.GoldPoint
+import com.leagueoftext.app.data.goldCurve
+import com.leagueoftext.app.data.goldMarkers
 import com.leagueoftext.app.data.Match
 import com.leagueoftext.app.data.MatchState
 import com.leagueoftext.app.ui.Formatters
@@ -220,6 +232,12 @@ private fun MatchContent(
         count = if (showTabs) MatchTab.entries.size else 1,
         onSelect = { tab = it },
     )
+    // Lliscament llarg i ràpid sobre el gràfic d'or: canvia de pestanya com el lliscament normal
+    // (cap a l'esquerra, la pestanya següent; cap a la dreta, l'anterior).
+    val onChartSwipe: (Int) -> Unit = { direction ->
+        val target = if (direction < 0) tab + 1 else tab - 1
+        if (showTabs && target in MatchTab.entries.indices) swipe.select(target)
+    }
     LazyColumn(
         contentPadding = PaddingValues(bottom = 32.dp),
         modifier = Modifier
@@ -255,8 +273,8 @@ private fun MatchContent(
                 }
                 when (MatchTab.entries[tab]) {
                     MatchTab.DETAILS -> item(key = "details-${game.id}") {
-                        // Equips, estadístiques i draft en una sola targeta.
-                        GameDetailsCard(game, game.stats ?: finalStats(state.events), game.draft, game.players, swipe.content)
+                        // Equips, estadístiques, gràfic d'or i draft en una sola targeta.
+                        GameDetailsCard(game, game.stats ?: finalStats(state.events), state.events, onChartSwipe, swipe.content)
                     }
                     MatchTab.TIMELINE -> {
                         if (state.events.isEmpty()) {
@@ -269,7 +287,9 @@ private fun MatchContent(
                                 )
                             }
                         }
-                        items(state.events, key = { "event-${game.id}-${it.id}" }) { event -> EventRow(event, swipe.content) }
+                        items(state.events, key = { "event-${game.id}-${it.id}" }) { event ->
+                            EventRow(event, game.goldTimeline, state.events, onChartSwipe, swipe.content)
+                        }
                     }
                 }
             }
@@ -394,16 +414,19 @@ private fun SpoilerCard(onReveal: () -> Unit) {
 
 /**
  * Targeta de detalls de la partida: equips, estat i guanyador; a sota les estadístiques (or,
- * kills, torres...) i, si n'hi ha, el draft i els jugadors junts (una fila per posició) i els bans.
+ * kills, torres...), el gràfic de diferència d'or i, si n'hi ha, el draft i els jugadors junts
+ * (una fila per posició) i els bans. En directe, tot s'actualitza amb cada lectura del backend.
  */
 @Composable
 private fun GameDetailsCard(
     game: Game,
     stats: GameStats?,
-    draft: Draft?,
-    players: GamePlayers?,
+    events: List<GameEvent>,
+    onChartSwipe: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val draft = game.draft
+    val players = game.players
     val blueName = game.blueTeam.ifBlank { "BLUE" }
     val redName = game.redTeam.ifBlank { "RED" }
     Column(
@@ -456,7 +479,12 @@ private fun GameDetailsCard(
         }
         if (stats != null) {
             Spacer(Modifier.height(12.dp))
-            StatsBlock(stats, horizontalPadding = 20.dp)
+            // Gràfic d'or fins ara (en directe, l'últim punt és l'or actual) amb els objectius a sota.
+            StatsBlock(
+                stats,
+                horizontalPadding = 20.dp,
+                gold = GoldChartData(goldCurve(game.goldTimeline, game.playingSeconds, stats), goldMarkers(events), blueName, redName, onChartSwipe),
+            )
         }
         // Draft i jugadors en una sola secció: en directe, l'estat actual (amb or actual, vida i
         // multikills); acabada, el final.
@@ -574,21 +602,102 @@ private const val ICON_ZOOM = 1.15f
 
 private val GRAYSCALE = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 
+/** Punts i marques del gràfic d'or que va sota la fila «Or» de [StatsBlock], i els noms dels equips. */
+private data class GoldChartData(
+    val points: List<GoldPoint>,
+    val markers: List<GoldMarker>,
+    val blueName: String,
+    val redName: String,
+    /** Lliscament llarg i ràpid sobre el gràfic: rep el sentit (-1 cap a l'esquerra, 1 cap a la dreta). */
+    val onSwipe: (Int) -> Unit = {},
+)
+
 /**
  * Bloc d'estadístiques blau contra vermell, compartit pel resum final i per les notificacions de la cronologia.
- * L'or va primer, amb la barra just a sota: la part blava/vermella és la proporció d'or de cada equip.
+ * L'or va primer i, just a sota, el gràfic de diferència d'or ([gold]). Si no hi ha prou punts per
+ * dibuixar-lo (partits importats, partides antigues), la barra blava/vermella amb la proporció d'or
+ * de cada equip.
  */
 @Composable
-private fun StatsBlock(stats: GameStats, horizontalPadding: Dp, compact: Boolean = false) {
+private fun StatsBlock(stats: GameStats, horizontalPadding: Dp, compact: Boolean = false, gold: GoldChartData? = null) {
     val rowPadding = if (compact) 4.dp else 7.dp
-    StatRow(Icons.Filled.Stars, stringResource(R.string.stat_gold), stats.blue.goldLabel, stats.red.goldLabel, horizontalPadding, rowPadding, compact)
-    GoldBar(stats.blue.gold, stats.red.gold, horizontalPadding)
+    GoldRow(stats, horizontalPadding, rowPadding, compact)
+    if (gold != null && gold.points.size >= 2) {
+        Spacer(Modifier.height(2.dp))
+        GoldDiffChart(gold.points, gold.blueName, gold.redName, gold.markers, horizontalPadding, compact = compact, onSwipe = gold.onSwipe)
+    } else {
+        GoldBar(stats.blue.gold, stats.red.gold, horizontalPadding)
+    }
     Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
     StatRow(Icons.Filled.GpsFixed, stringResource(R.string.stat_kills), stats.blue.kills.toString(), stats.red.kills.toString(), horizontalPadding, rowPadding, compact)
     StatRow(Icons.Filled.Castle, stringResource(R.string.stat_towers), stats.blue.towers.toString(), stats.red.towers.toString(), horizontalPadding, rowPadding, compact)
     StatRow(Icons.Filled.Whatshot, stringResource(R.string.stat_dragons), stats.blue.dragons.toString(), stats.red.dragons.toString(), horizontalPadding, rowPadding, compact)
     StatRow(Icons.Filled.AutoAwesome, stringResource(R.string.stat_barons), stats.blue.barons.toString(), stats.red.barons.toString(), horizontalPadding, rowPadding, compact)
     StatRow(Icons.Filled.Shield, stringResource(R.string.stat_inhibitors), stats.blue.inhibitors.toString(), stats.red.inhibitors.toString(), horizontalPadding, rowPadding, compact)
+}
+
+/**
+ * Fila de l'or, com al marcador de la retransmissió: la icona de monedes a fora de cada xifra
+ * (a l'esquerra de l'or del blau i a la dreta del vermell) i, al mig, la diferència en la mateixa
+ * pastilla que a la taula de jugadors, amb la marca del color de l'equip que va davant.
+ */
+@Composable
+private fun GoldRow(stats: GameStats, horizontalPadding: Dp, verticalPadding: Dp, compact: Boolean) {
+    val valueStyle = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium
+    val iconSize = if (compact) 14.dp else 16.dp
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            GoldCoinsIcon(iconSize)
+            Spacer(Modifier.width(5.dp))
+            Text(stats.blue.goldLabel, style = valueStyle, color = RiotColors.TextPrimary)
+        }
+        // La diferència, de la mateixa mida que l'or de cada equip.
+        Difference(stats.blue.gold, stats.red.gold, textStyle = valueStyle, height = if (compact) 22.dp else 26.dp, format = ::goldDiffText)
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Text(stats.red.goldLabel, style = valueStyle, color = RiotColors.TextPrimary)
+            Spacer(Modifier.width(5.dp))
+            GoldCoinsIcon(iconSize)
+        }
+    }
+}
+
+/**
+ * Icona de l'or: dues monedes apilades vistes de costat (una icona pròpia, de l'estil de la del
+ * marcador de la retransmissió), d'un sol color com les altres icones de les estadístiques.
+ *
+ * Com que és d'un sol color, les vores (entre la cara i el gruix de cada moneda, i entre les dues
+ * monedes) es fan buidant píxels amb `BlendMode.Clear` en una capa pròpia: així es veu el fons de
+ * la targeta, sigui quin sigui.
+ */
+@Composable
+internal fun GoldCoinsIcon(size: Dp, tint: Color = RiotColors.TextTertiary) {
+    Canvas(Modifier.size(size).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
+        val w = this.size.width
+        val h = this.size.height
+        val coinW = w * 0.78f
+        val faceH = h * 0.36f   // cara de dalt (el·lipse)
+        val rim = h * 0.2f      // gruix de la moneda
+        val gap = (h * 0.07f).coerceAtLeast(1f)
+
+        fun coin(left: Float, top: Float) {
+            // Silueta buidada una mica més gran: separa aquesta moneda de la que té a sota.
+            drawOval(Color.Black, Offset(left - gap, top - gap), Size(coinW + 2 * gap, faceH + 2 * gap), blendMode = BlendMode.Clear)
+            drawRect(Color.Black, Offset(left - gap, top + faceH / 2), Size(coinW + 2 * gap, rim), blendMode = BlendMode.Clear)
+            drawOval(Color.Black, Offset(left - gap, top + rim - gap), Size(coinW + 2 * gap, faceH + 2 * gap), blendMode = BlendMode.Clear)
+            // Gruix (el·lipse de baix + rectangle) i, a sobre, la cara separada per una vora buida.
+            drawOval(tint, Offset(left, top + rim), Size(coinW, faceH))
+            drawRect(tint, Offset(left, top + faceH / 2), Size(coinW, rim))
+            drawOval(Color.Black, Offset(left, top), Size(coinW, faceH), style = Stroke(gap * 2), blendMode = BlendMode.Clear)
+            drawOval(tint, Offset(left + gap, top + gap), Size(coinW - 2 * gap, faceH - 2 * gap))
+        }
+
+        val bottomTop = h - faceH - rim
+        coin(left = 0f, top = bottomTop)                            // moneda de baix, a l'esquerra
+        coin(left = w - coinW, top = bottomTop - faceH * 0.8f)      // moneda de dalt, a la dreta
+    }
 }
 
 /**
@@ -647,7 +756,13 @@ internal fun StatRow(
 }
 
 @Composable
-private fun EventRow(event: GameEvent, modifier: Modifier = Modifier) {
+private fun EventRow(
+    event: GameEvent,
+    goldTimeline: List<GoldPoint>,
+    events: List<GameEvent>,
+    onChartSwipe: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var expanded by rememberSaveable(event.id) { mutableStateOf(false) }
     val sideColor = when (event.side) {
         EventSide.BLUE -> RiotColors.BlueSide
@@ -690,18 +805,26 @@ private fun EventRow(event: GameEvent, modifier: Modifier = Modifier) {
         }
         // Fora de la fila (que té el sagnat del text): tan ampla com la targeta de detalls de la partida.
         AnimatedVisibility(visible = expanded && event.hasSummary) {
-            event.stats?.let { stats -> EventStatsCard(event, stats) }
+            event.stats?.let { stats -> EventStatsCard(event, stats, goldTimeline, events, onChartSwipe) }
         }
         HorizontalDivider(color = RiotColors.Divider.copy(alpha = 0.6f), modifier = Modifier.padding(start = 94.dp))
     }
 }
 
 /**
- * Estadístiques i jugadors del moment de la notificació. Té la mateixa amplada i els mateixos
- * marges que la targeta de detalls de la partida, i els jugadors surten igual que allà.
+ * Estadístiques, gràfic d'or i jugadors del moment de la notificació. Té la mateixa amplada i els
+ * mateixos marges que la targeta de detalls de la partida, i els jugadors surten igual que allà.
+ * El gràfic d'or arriba fins a la notificació (els punts del joc fins aquell moment i l'or de la
+ * notificació), amb els objectius fets fins llavors.
  */
 @Composable
-private fun EventStatsCard(event: GameEvent, stats: GameStats) {
+private fun EventStatsCard(
+    event: GameEvent,
+    stats: GameStats,
+    goldTimeline: List<GoldPoint>,
+    events: List<GameEvent>,
+    onChartSwipe: (Int) -> Unit,
+) {
     Column(
         modifier = Modifier
             .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
@@ -734,7 +857,19 @@ private fun EventStatsCard(event: GameEvent, stats: GameStats) {
             )
         }
         Spacer(Modifier.height(6.dp))
-        StatsBlock(stats, horizontalPadding = 20.dp, compact = true)
+        // Gràfic d'or fins a la notificació, amb els objectius fets fins llavors.
+        StatsBlock(
+            stats,
+            horizontalPadding = 20.dp,
+            compact = true,
+            gold = GoldChartData(
+                points = goldCurve(goldTimeline, event.playingSeconds, stats),
+                markers = goldMarkers(events, until = event),
+                blueName = event.blueTeam.ifBlank { "BLUE" },
+                redName = event.redTeam.ifBlank { "RED" },
+                onSwipe = onChartSwipe,
+            ),
+        )
         // Jugadors en el moment de la notificació, com al resum d'una partida en directe. La de
         // final de partida ja és l'estat final: sense or actual, vida ni multikills.
         event.players?.let { players ->
@@ -749,7 +884,7 @@ private fun EventStatsCard(event: GameEvent, stats: GameStats) {
     }
 }
 
-private fun EventType.icon(): ImageVector = when (this) {
+internal fun EventType.icon(): ImageVector = when (this) {
     EventType.DRAFT -> Icons.Filled.Groups
     EventType.GAME_START -> Icons.Filled.Flag
     EventType.GAME_END -> Icons.Filled.EmojiEvents

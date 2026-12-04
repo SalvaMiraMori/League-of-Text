@@ -2,7 +2,7 @@
 
 Idees de funcionalitats que es poden fer amb les dades que ja dona l'API de GRID (Open Access), tant per al seguiment en directe com per a les partides acabades. Les consultes i els valors reals de GRID són a [`GRID_API.md`](GRID_API.md).
 
-> **Estat (3/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors) i la part de jugadors de la 9 (resum de la partida). La resta són propostes.
+> **Estat (4/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors), la 3 (gràfic d'or) i la part de jugadors de la 9 (resum de la partida). La resta són propostes (afegides el 4/12/2026: la 14 i la 15, subscripció a equips i competicions, i la 16, cronologia visual).
 
 ## Punt de partida
 
@@ -16,7 +16,7 @@ Llegenda d'esforç: **baix** (camp ja a la consulta, només desar-lo i mostrar-l
 |---|---|---|---|
 | 1 | Draft en directe ✅ | `draftActions`, `titleVersion` | Baix |
 | 2 | Taula de jugadors ✅ | `players[]` (`GamePlayerStateLol`) | Baix |
-| 3 | Gràfic de diferència d'or | `moneyDifference`, `netWorth` | Mitjà |
+| 3 | Gràfic de diferència d'or ✅ | `totalMoneyEarned` de cada equip | Mitjà |
 | 4 | Objectius secundaris i «primers» | `objectives[]`, `completedFirst` | Baix |
 | 5 | Ànima de drac | `dragonTypes` (ja desat) | Baix |
 | 6 | Valor del baró | `baronPowerPlays[].value` | Baix |
@@ -74,6 +74,26 @@ Per a cada jugador: `character.name`, kills/morts/assistències, `netWorth`, `in
 
 - Desar `moneyDifference` (o la diferència de `netWorth`) un cop per minut en un array, p. ex. `goldTimeline` a `Games/{id}`.
 - Dibuixar la corba d'or amb marques als dracs, barons i torres de la cronologia.
+
+**Implementat (4/12/2026):**
+
+- **Backend:** `Game._record_gold()` desa un punt `{seconds, blue, red}` (or total de cada equip, el mateix `totalGold` que ja surt a les estadístiques) a `Game.gold_timeline` la primera vegada que es veu el joc i cada cop que comença un minut de joc nou (`GOLD_INTERVAL_S = 60`). Amb 4 lectures per minut, és la primera lectura de cada minut. Al final de la partida es desa sempre l'últim punt, perquè el gràfic arribi al nexe. No es desa res durant el draft ni les pauses (el rellotge no avança). Es desa a `Games/{id}.goldTimeline` (i a l'`engine`), uns 40 punts en una partida de 40 minuts. Es fa servir l'or total de cada equip i no `moneyDifference`: així funciona també amb l'API de LoL Esports, que no té aquest camp.
+- **Inici tardà:** si `GameIsLive` veu el joc al minut 25, el gràfic comença allà (GRID no dona l'or dels minuts anteriors).
+- **Notificacions:** no es desa res de nou. L'app retalla `goldTimeline` fins al temps de la notificació (`playingSeconds`) i hi afegeix l'or de la notificació com a últim punt (`goldCurve()` a `Models.kt`). Així el gràfic de cada notificació acaba exactament en aquell moment, i les notificacions ja desades també el tenen (si el joc té `goldTimeline`).
+- **App:** `GoldDiffChart` (`GoldChart.kt`), un `Canvas` de Compose. Va just sota la fila «Or» de les estadístiques (`StatsBlock`), **en lloc de la barra blava i vermella** de proporció d'or, que només es manté quan no hi ha prou punts per dibuixar el gràfic:
+  - **Fila de l'or (`GoldRow`):** com al marcador de la retransmissió, una icona de monedes a fora de cada xifra (a l'esquerra de l'or del blau i a la dreta del vermell) i, al mig, en comptes de l'etiqueta «Or» i la seva icona, la diferència en la mateixa pastilla que a la taula de jugadors (`Difference`, amb la marca del color de l'equip que va davant), però més gran: el número té la mateixa mida que l'or de cada equip (`textStyle` i `height` de `Difference`; la marca creix amb l'alçada). La icona (`GoldCoinsIcon`) és pròpia, dibuixada amb un `Canvas`: dues monedes apilades, no la de Riot (Data Dragon no la té), del mateix color que la resta d'icones de les estadístiques (`TextTertiary`). És la icona de tots els indicadors d'or: també l'or total i l'or actual de la comparació de jugadors (`LineIcon` a `PlayersSection.kt`, que abans feien servir una estrella i una guardiola). Les vores entre la cara i el gruix de cada moneda i entre les dues monedes es buiden amb `BlendMode.Clear` en una capa pròpia, perquè s'hi vegi el fons de la targeta.
+  - La línia del zero al mig; per sobre, l'àrea i la línia en blau (va davant el blau), i per sota, en vermell. Escala simètrica arrodonida (múltiples d'1k fins a 5k, de 2k fins a 10k i de 5k a partir d'aquí; vegeu `goldScale`), amb el valor («+3k») a dalt i a baix i línies discontínues a la meitat.
+  - Sense capçalera: les xifres d'or ja són a la fila de sobre. L'equip que va davant i per quant («Diferència d'or: GEN +2.3k», o «Igualat» per sota de 100) és la descripció d'accessibilitat.
+  - Eix de temps amb una marca cada 5 minuts (partides curtes) o cada 10, i un punt a l'últim valor.
+  - Les icones de les kills (també la primera sang i les multikills), els dracs, l'Elder, els barons, les torres i els inhibidors (les mateixes que a la cronologia), del color de l'equip (`goldMarkers()`). Les kills són més petites (10 dp, contra 14) i es dibuixen per sota, perquè els objectius destaquin (`GOLD_KILL_TYPES`): les del blau en una fila a sobre del gràfic, tocant la zona blava, i les del vermell en una fila a sota de l'eix de temps, tocant la vermella (`chartTop()` desplaça el gràfic cap avall quan hi ha marques).
+  - **Bombolla en tocar una icona:** surt un `Popup` just a sobre de la icona (centrat i sense sortir de la pantalla) amb el minut, el text de la notificació («25:40 GEN killed Baron Nashor!») i, a sota, la diferència d'or en aquell moment («GEN +2.3k»), sense icona ni etiqueta i centrada respecte a la bombolla (`IntrinsicSize.Max`: la bombolla fa l'amplada de la línia més llarga). Els esdeveniments del mateix moment comparteixen una sola diferència d'or, sota el grup. Si hi ha icones solapades (p. ex. una torre i un inhibidor de la mateixa lectura) les mostra totes. La icona tocada queda marcada amb un cercle del color de l'equip, i la bombolla es tanca tocant fora o la mateixa icona. `GoldMarker` porta ara el text de la notificació (`text`), i la zona tàctil fa tota l'alçada de la fila i ±14 dp en horitzontal (`touchedMarkers()`).
+  - **Dit sobre el gràfic:** en posar el dit a la zona de la corba surt una línia vertical, un punt a la corba i una bombolla a sobre del gràfic amb el temps de partida i la diferència d'or en aquell punt («18:30 GEN +1.2k»), interpolada entre els dos punts del minut (`goldDiffAt()`). Segueix el dit i desapareix en aixecar-lo. El gest és un `awaitEachGesture` propi: si el dit es mou en vertical, s'abandona perquè la pàgina es pugui desplaçar; si es mou en horitzontal, consumeix el moviment perquè no canviï de pestanya (`TabSwipe`) mentre es recorre el gràfic.
+  - **Lliscament per canviar de pestanya:** si en aixecar el dit el lliscament horitzontal ha estat prou llarg (més de 96 dp) i ràpid (més de 1.000 dp/s, en el mateix sentit), canvia de pestanya com el lliscament normal: cap a l'esquerra, de Detalls a Cronologia; cap a la dreta, al revés (també des del gràfic d'una notificació). Els llindars són més alts que els de `TabSwipe` (64 dp i 600 dp/s) perquè recórrer el gràfic no canviï de pestanya sense voler. La velocitat es calcula amb un `VelocityTracker`, i el canvi el fa `onChartSwipe` a `MatchContent` amb `TabSwipe.select()` (amb la mateixa animació).
+  - **Al resum de la partida**, 96 dp d'alçada. En directe, l'últim punt és l'or actual (`Games/{id}.stats`), de manera que s'actualitza sol amb cada lectura (el listener de Firestore ja hi és).
+  - **Al detall de cada notificació**, una versió compacta (64 dp), fins a aquell moment i amb els objectius fets fins llavors.
+  - Amb menys de 2 punts no es dibuixa i surt la barra d'abans: partits importats, partides de l'API antiga sense `goldTimeline` o notificacions a 00:00.
+- **Dades de demostració:** el mock genera un punt per minut a partir de les seves estadístiques.
+- **Tests:** `test_game.py` (un punt per minut, pauses, punt final, inici tardà i persistència) i `ParsingTest.kt` (`goldCurve`, `goldDiffAt`, `goldMarkers`, `goldDiffLabel` i la lectura de `goldTimeline`).
 
 ### 4. Objectius secundaris i «primers»
 
@@ -136,6 +156,82 @@ Central Data dona la jerarquia del torneig (Play-Ins, Swiss, Knockouts). Amb els
 
 Si `valid` és `false` o `productServiceLevels` no és `FULL`, mostrar «dades incompletes» en comptes d'estadístiques errònies.
 
+## Seguiment i subscripcions
+
+Ara només es pot seguir partit a partit: cada partit és un *topic* de FCM (l'id del partit), l'app s'hi subscriu en tocar la campaneta i la llista es desa a `Users/{uid}.subscribedMatches` (o en local, sense compte). Les propostes següents permeten seguir un equip o una competició sencera i rebre els avisos de tots els seus partits sense haver-los d'anar marcant un per un.
+
+| # | Funcionalitat | Dades | Esforç |
+|---|---|---|---|
+| 14 | Subscripció a equips | Ids d'equip de GRID (`teams[].baseInfo.id`) | Mitjà |
+| 15 | Subscripció a competicions | Lliga de cada partit (`league`, `LEAGUES`) | Mitjà |
+
+### 14. Subscripció a equips
+
+- **App:** campaneta a la pàgina de l'equip (punt 12) i en tocar el logotip d'un equip al detall del partit. Els equips seguits es desen a `Users/{uid}.subscribedTeams` (o en local) i l'app se subscriu al *topic* `team-<idEquip>`.
+- **Seguint:** mostra també els partits dels equips seguits, encara que no s'hagin marcat. Cal un camp `teamIds` a `Matches/{id}` per consultar-los amb `array-contains-any` (com a molt 30 equips per consulta).
+- **Avís previ:** «T1 juga d'aquí a 1 hora». `GetScheduledMatches` ja programa una regla una hora abans de cada partit, que pot enviar l'avís als *topics* dels dos equips.
+
+### 15. Subscripció a competicions
+
+- **App:** opció de seguir una lliga (LCK, LEC, Worlds…) des de la fila de lligues (pulsació llarga) o des del Perfil. Es desen a `Users/{uid}.subscribedLeagues` i el *topic* és `league-<lliga>`.
+- **Massa avisos:** una competició sencera són molts partits. Per defecte, seguir una lliga hauria d'enviar només l'inici i el resultat de cada partit, i deixar els esdeveniments de dins la partida per als partits i equips seguits. Lliga amb el punt 8 (preferències de notificació). Una manera de fer-ho són dos *topics* per lliga (`league-lck-results` i `league-lck-all`).
+- **Fases:** més endavant es podria afinar per fase (`blockName`: Swiss, Knockouts…), p. ex. seguir només les eliminatòries de Worlds.
+
+### Com enviar-ho sense duplicats
+
+Si un usuari segueix un partit i també un dels equips, no ha de rebre cada avís dues vegades. En comptes d'enviar un missatge per *topic*, `messaging.py` pot enviar-ne un de sol amb una **condició de FCM**, que l'entrega un sol cop a cada dispositiu que compleixi alguna part:
+
+```python
+condition = (
+    f"'{match_id}' in topics || 'team-{blue_id}' in topics"
+    f" || 'team-{red_id}' in topics || 'league-{league}-all' in topics"
+)
+messaging.Message(condition=condition, data=data, ...)
+```
+
+- Una condició admet **com a molt 5 *topics***: partit + 2 equips + lliga en són 4. Els avisos d'inici i resultat poden fer servir una condició a part amb el *topic* `-results` de la lliga.
+- Els noms de *topic* només admeten `[a-zA-Z0-9-_.~%]`: cal normalitzar el nom de la lliga.
+
+### A tenir en compte
+
+- **Ids d'equip:** els de GRID no són els de l'API de LoL Esports. Si es canvia `DATA_SOURCE`, les subscripcions a equips deixarien de funcionar; caldria una taula d'equivalències o desar també el codi de l'equip (`T1`, `GEN`).
+- **Regles de Firestore:** `firestore.rules` només deixa escriure `subscribedMatches` i `updatedAt` a `Users/{uid}`. Cal afegir-hi `subscribedTeams` i `subscribedLeagues` (llistes amb un límit de mida).
+- **Token nou:** `resubscribeAll()` ha de tornar a subscriure també els *topics* d'equips i lligues.
+
+## Interfície
+
+| # | Funcionalitat | Dades | Esforç |
+|---|---|---|---|
+| 16 | Cronologia visual (eix de temps vertical) | Notificacions ja desades (`type`, `side`, `playingSeconds`, `stats`, `players`) | Mitjà |
+
+### 16. Cronologia visual
+
+Ara la pestanya «Cronologia» del detall és una llista: cada fila té el temps de joc, una icona rodona del color de l'equip i el text de la notificació (`EventRow` a `MatchDetailScreen.kt`). Només els esdeveniments destacats van en negreta.
+
+**Referència:** la barra de temps de les repeticions del client de LoL, però **en vertical**. Al client hi ha dues franges, una per equip, i cada kill és una ratlla fina del color de l'equip en el seu moment de la partida. Els objectius (dracs, herald, baró) són icones sobre la franja, i un indicador marca el moment actual. Les ratlles juntes es llegeixen soles com a baralles. En passar per sobre d'un punt surt una bombolla amb qui ha matat qui (campió ⚔ campió, o campió ⚔ torre) i el temps, p. ex. «8:29 / 15:24».
+
+**Disseny en vertical:**
+
+- **Eix de temps proporcional:** el temps va de dalt (00:00) a baix, amb una alçada fixa per minut (p. ex. 24 dp, de manera que una partida de 35 min fa uns 840 dp i es desplaça). Al mig hi ha un eix amb una marca cada 5 minuts. A diferència de la llista, la distància entre dos esdeveniments és el temps que ha passat: es veuen els moments tranquils i les baralles.
+- **Dues franges:** el blau a l'esquerra de l'eix i el vermell a la dreta, cadascuna amb un fons fosc del seu color (com a la taula de jugadors).
+  - Cada kill és una ratlla horitzontal fina a la franja de l'equip que l'ha fet.
+  - Les torres, els inhibidors, els dracs (amb el color i la icona de l'element, de `dragonTypes`), l'Elder, el baró i el herald són icones més grans sobre la franja.
+  - El draft, l'inici, les pauses i el final van centrats sobre l'eix.
+- **Bombolla en tocar:** tocar una ratlla o una icona obre una bombolla al costat, amb una fila per esdeveniment: icona del campió que ha matat, espases i icona del campió mort (o de l'estructura o el monstre). A sota, «temps de l'esdeveniment / durada» (en directe, el rellotge actual en comptes de la durada). Si es toca una zona amb diverses ratlles juntes (p. ex. ±20 s), la bombolla mostra tota la baralla, com la de la captura amb tres files. Des de la bombolla es pot obrir el detall de la notificació que ja existeix (`EventStatsCard`: estadístiques i jugadors en aquell moment).
+- **Indicador del moment actual:** en directe, una línia horitzontal al temps de joc actual que baixa a mesura que avança la partida. La vista la segueix mentre l'usuari no es desplaci. En una partida acabada, l'indicador és al final.
+- **Corba d'or (amb el punt 3):** la diferència d'or es pot dibuixar com una línia que es desvia de l'eix cap a la franja de l'equip que va davant. Així el mateix gràfic explica qui guanyava a cada moment i per què.
+- **Llista com a alternativa:** un botó per canviar entre l'eix i la llista actual, perquè el text de les notificacions continua sent útil, sobretot sense dades de jugadors.
+- **Mode sense spoilers:** continua amagada fins que l'usuari la revela. La durada total i la icona del final revelen com acaba, així que no es mostren abans.
+
+**D'on surten les dades:** tot ja és a les notificacions desades (`type`, `side`, `playingSeconds`, `stats` i, amb GRID, `players`). És feina de l'app. En Compose, un `Canvas` dins d'un contenidor amb desplaçament vertical (`verticalScroll`), amb `pointerInput` per saber quina ratlla s'ha tocat i un `Popup` per a la bombolla.
+
+**A tenir en compte:**
+
+- **Qui ha matat qui:** GRID no dona les kills una per una. S'obté comparant les kills i les morts de cada jugador entre dues notificacions (`Notifications/{seq}.players`). Si en una lectura de 15 s hi ha una sola kill, la parella és segura. Si n'hi ha diverses, se saben els que han matat i els que han mort, però no qui ha matat qui exactament. La bombolla les ha de mostrar com a grup («Rekkles, Viper ⚔ Canyon, Chovy»), sense inventar parelles.
+- **Temps aproximat:** amb GRID, tot el que arriba a la mateixa lectura té el mateix temps. Les ratlles d'una lectura es poden separar uns píxels perquè es vegin totes.
+- **Notificacions antigues:** les de l'API de LoL Esports o del model antic no tenen `players`. Les ratlles i les icones surten igualment, però la bombolla només pot mostrar el text de la notificació.
+- **Sèries importades:** només tenen l'inici, el draft i el final, així que l'eix hi quedarà gairebé buit.
+
 ## Limitacions d'Open Access
 
 - **Sense esdeveniments amb hora exacta:** no hi ha Series Events. El moment de cada kill o drac només es coneix amb la precisió de la lectura (uns 15 s) i amb 5 min de retard.
@@ -149,5 +245,5 @@ Si `valid` és `false` o `productServiceLevels` no és `FULL`, mostrar «dades i
 Totes tres són visibles i aprofiten dades que ja arriben:
 
 1. **Draft i taula de jugadors (1, 2, 9):** ✅ fet (`Games/{id}.draft` i `Games/{id}.players`). Queda l'MVP de la 9.
-2. **Gràfic d'or (3):** desar un punt per minut a `UpdateGameState`.
+2. **Gràfic d'or (3):** ✅ fet (`Games/{id}.goldTimeline`).
 3. **Estadístiques de Worlds 2026 (10):** script per lots sobre les 46 sèries.

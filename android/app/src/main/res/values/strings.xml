@@ -54,6 +54,8 @@
     <string name="no_events">Encara no hi ha esdeveniments.</string>
     <string name="stat_kills">Morts</string>
     <string name="stat_gold">Or</string>
+    <string name="gold_diff_title">Diferència d\'or</string>
+    <string name="gold_diff_even">Igualat</string>
     <string name="stat_towers">Torres</string>
     <string name="stat_dragons">Dracs</string>
     <string name="stat_barons">Barons</string>

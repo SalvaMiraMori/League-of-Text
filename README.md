@@ -50,13 +50,14 @@ La interfície s'inspira en l'app **Riot Mobile**: fons fosc, títols grans, fil
 - **Compilació actualitzada:** Kotlin 2.4.21, AGP 9.5.3 i Gradle 9.9.2, amb el dimoni de Gradle sobre JDK 25.
 - **Dades oficials de GRID:** el backend llegeix els partits de l'API oficial de GRID (Riot Games Open Access) per defecte, amb l'API de LoL Esports com a alternativa (`DATA_SOURCE`). Vegeu [`docs/GRID_API.md`](docs/GRID_API.md).
 - **Draft i jugadors (GRID):** al detall de la partida, una sola secció amb una fila per posició i els dos equips cara a cara, i els bans a sota. Durant la selecció de campions es va omplint amb els picks (i arriba una notificació quan el draft és complet); quan la partida carrega, cada fila mostra també el nivell, el K/M/A, l'or i, al mig, la diferència d'or marcada cap al jugador que va davant (com a la retransmissió). Tocant-la s'amplia la comparació, amb la diferència a cada camp: objectes, or, CS, KDA, participació en kills i visió, i en directe també l'or actual, les multikills i la vida (els morts surten en gris). El detall de cada notificació mostra els jugadors en aquell moment.
+- **Fila de l'or i gràfic d'or:** la fila de l'or de les estadístiques imita el marcador de la retransmissió (icona de monedes a fora de cada xifra i, al mig, la diferència en la mateixa pastilla que a la taula de jugadors). Al detall de la partida, just sota la fila de l'or (on abans hi havia la barra blava i vermella), la diferència d'or entre els dos equips minut a minut (per sobre del zero en blau, per sota en vermell), amb les icones de les kills, dracs, barons, torres i inhibidors de cada equip: les del blau a sobre del gràfic i les del vermell a sota (tocant-ne una surt una bombolla amb el minut, què ha passat i la diferència d'or en aquell moment). Mantenint el dit sobre el gràfic surt el temps de partida i la diferència d'or del punt on és el dit, que el segueix fins que s'aixeca. Un lliscament llarg i ràpid sobre el gràfic canvia de pestanya (Detalls ↔ Cronologia). En directe s'actualitza sol amb cada lectura del backend; el detall de cada notificació en mostra el gràfic fins a aquell moment. Funciona amb GRID i amb l'API de LoL Esports, però només per a les partides seguides en directe (les importades no tenen l'evolució de l'or).
 
 **Pendent**
 
 - Revocar i regenerar les credencials que encara són a l'historial del repositori antic (vegeu [`docs/CANVIS.md`](docs/CANVIS.md)).
 - Fer el desplegament definitiu del backend amb les credencials noves i comprovar-lo durant una jornada de competició real (amb GRID, quan Open Access hi afegeixi lligues; ara només té Worlds 2026).
 - Afegir tests de la interfície de l'app (ara només hi ha tests unitaris de lectura de dades i de lligues).
-- Més funcionalitats amb les dades de GRID (gràfic d'or, objectius secundaris, estadístiques del torneig…): vegeu el [full de ruta](docs/FULL_DE_RUTA.md).
+- Més funcionalitats amb les dades de GRID (objectius secundaris, estadístiques del torneig…), subscripció a equips i competicions, i una cronologia en forma d'eix de temps vertical: vegeu el [full de ruta](docs/FULL_DE_RUTA.md).
 
 ## Arquitectura
 
@@ -110,7 +111,7 @@ docs/                    Documentació addicional
 | Ruta | Contingut |
 |---|---|
 | `Matches/{matchId}` | `state` (`scheduled` · `live` · `completed`), `startTime`, `bestOf`, `league`, `blockName`, `teams`, `score`, `winnerId` |
-| `Matches/{matchId}/Games/{gameId}` | `number`, `state`, `winnerId`, equips, temps de joc, estadístiques en directe (`stats.blue`, `stats.red`) i, amb GRID, el draft (`draft`) i els jugadors per posició (`players.blue`, `players.red`) |
+| `Matches/{matchId}/Games/{gameId}` | `number`, `state`, `winnerId`, equips, temps de joc, estadístiques en directe (`stats.blue`, `stats.red`) i, amb GRID, el draft (`draft`) i els jugadors per posició (`players.blue`, `players.red`); `goldTimeline` (or de cada equip un cop per minut, per al gràfic d'or) |
 | `…/Games/{gameId}/Notifications/{seq}` | `type`, `text`, `playingTime`, `side`, i estadístiques i jugadors en aquell moment |
 | `Players/{gridPlayerId}` | `name` i `role` (posició apresa dels objectes, per ordenar el draft i els jugadors) |
 | `Users/{uid}` | `subscribedMatches` (només el pot llegir i escriure el mateix usuari) |

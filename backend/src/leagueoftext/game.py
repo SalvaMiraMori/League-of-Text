@@ -36,6 +36,8 @@ PENTAKILL_WINDOW_S = 30
 #: Si en veure el joc per primera vegada ja havien passat més esdeveniments que aquests, no
 #: s'envien un per un: l'avís d'inici diu que el joc ja està en marxa (i porta les estadístiques).
 CATCH_UP_MAX_EVENTS = 5
+#: Cada quant es desa un punt del gràfic d'or (``Game.gold_timeline``): un per minut de joc.
+GOLD_INTERVAL_S = 60
 
 
 def draft_ready(draft: dict | None, playing_seconds: float = 0) -> bool:
@@ -307,6 +309,9 @@ class Game:
         self.player_roles: dict[str, str] = {}
         #: Posicions apreses en aquesta execució que encara no s'han desat a ``Players``.
         self.new_roles: dict[str, dict] = {}
+        #: Or de cada equip un cop per minut de joc, per al gràfic d'or:
+        #: ``[{"seconds": 60, "blue": 2650, "red": 2600}, ...]`` (vegeu :meth:`_record_gold`).
+        self.gold_timeline: list[dict] = []
 
     # ------------------------------------------------------------------ creació / persistència
 
@@ -339,6 +344,7 @@ class Game:
         title = f"{teams[BLUE].name} vs {teams[RED].name} {number}"
 
         game._catch_up(first_frame)
+        game._record_gold()
         missed = game.drain_events()
         game.seq = 0
         game._announce_draft()  # el draft va abans que la partida
@@ -378,6 +384,7 @@ class Game:
         game.draft_notified = bool(data.get("draftNotified"))
         game.players = data.get("players")
         game.player_roles = dict(data.get("playerRoles") or {})
+        game.gold_timeline = list(data.get("goldTimeline") or [])
         return game
 
     def to_dict(self) -> dict:
@@ -401,6 +408,7 @@ class Game:
             "draftNotified": self.draft_notified,
             "players": self.players,
             "playerRoles": self.player_roles,
+            "goldTimeline": self.gold_timeline,
         }
 
     @property
@@ -552,6 +560,7 @@ class Game:
 
         if state == "finished":
             self.ended = True
+        self._record_gold(force=self.ended)
 
     def _update_clock(self, now: datetime, clock: float | None = None) -> None:
         if clock is not None:
@@ -614,6 +623,37 @@ class Game:
             if new_deaths > 0:
                 participant.killing_spree = 0
                 participant.multikill = 0
+
+    # ------------------------------------------------------------------ gràfic d'or
+
+    def _record_gold(self, force: bool = False) -> None:
+        """Afegeix un punt al gràfic d'or si ha començat un minut de joc nou des de l'últim.
+
+        Amb 4 lectures per minut (GRID) o un fotograma cada 10 s (LoL Esports), n'hi ha prou amb
+        un punt per minut: el document del joc creix poc (uns 40 punts en una partida de 40
+        minuts) i l'app hi afegeix l'or actual com a últim punt. ``force`` desa el punt encara
+        que no hagi passat el minut (al final de la partida, perquè el gràfic arribi fins al nexe).
+        Durant el draft i les pauses no es desa res: no hi ha or o el rellotge està aturat.
+        """
+        frame = self.last_frame
+        if frame.get("gameState") not in ("in_game", "finished"):
+            return
+        if not frame.get("blueTeam") or not frame.get("redTeam"):
+            return
+        seconds = int(self.playing_seconds)
+        point = {
+            "seconds": seconds,
+            "blue": int(frame["blueTeam"].get("totalGold", 0)),
+            "red": int(frame["redTeam"].get("totalGold", 0)),
+        }
+        last = self.gold_timeline[-1] if self.gold_timeline else None
+        if last is None or seconds // GOLD_INTERVAL_S > int(last["seconds"]) // GOLD_INTERVAL_S:
+            self.gold_timeline.append(point)
+        elif force and seconds >= int(last["seconds"]) and point != last:
+            if seconds == int(last["seconds"]):
+                self.gold_timeline[-1] = point
+            else:
+                self.gold_timeline.append(point)
 
     # ------------------------------------------------------------------ inici tardà
 

@@ -76,7 +76,16 @@ internal object FirestoreParsers {
         stats = (doc.get("stats") as? Map<*, *>)?.let { gameStats(it) },
         draft = (doc.get("draft") as? Map<*, *>)?.let { draft(it) },
         players = (doc.get("players") as? Map<*, *>)?.let { players(it) },
+        goldTimeline = goldTimeline(doc.get("goldTimeline") as? List<*>),
     )
+
+    /** Camp `goldTimeline` del joc: `[{seconds, blue, red}, ...]` (vegeu `Game._record_gold` al backend). */
+    fun goldTimeline(list: List<*>?): List<GoldPoint> = list
+        ?.mapNotNull { item ->
+            (item as? Map<*, *>)?.let { GoldPoint(it.int("seconds"), it.int("blue"), it.int("red")) }
+        }
+        ?.sortedBy { it.seconds }
+        .orEmpty()
 
     /** Camp `draft` del joc (vegeu `grid.draft_from_game` al backend). */
     fun draft(map: Map<*, *>): Draft? {
@@ -165,6 +174,7 @@ internal object FirestoreParsers {
             redTeam = doc.getString("redSideTeam").orEmpty(),
             stats = stats,
             players = (doc.get("players") as? Map<*, *>)?.let { players(it) },
+            playingSeconds = (doc.get("playingSeconds") as? Number)?.toInt() ?: clockToSeconds(playingTime),
         )
     }
 

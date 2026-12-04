@@ -26,8 +26,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.Savings
-import androidx.compose.material.icons.filled.Stars
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,6 +48,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -146,7 +147,7 @@ private fun MatchupRow(
             PlayerSummary(blue, live, alignEnd = false, iconSize = iconSize, compact = compact, modifier = Modifier.weight(1f))
             // Al mig, centrada verticalment, la diferència d'or marcada cap al jugador que va davant.
             Box(contentAlignment = Alignment.Center, modifier = Modifier.width(CENTER_WIDTH)) {
-                if (expandable) Difference(blue.stats?.gold, red.stats?.gold, ::goldDiffText)
+                if (expandable) Difference(blue.stats?.gold, red.stats?.gold, format = ::goldDiffText)
             }
             PlayerSummary(red, live, alignEnd = true, iconSize = iconSize, compact = compact, modifier = Modifier.weight(1f))
         }
@@ -297,9 +298,9 @@ private fun MatchupDetails(blue: PlayerStats?, red: PlayerStats?, live: Boolean,
         // Objectes, sense icona ni etiqueta: les icones dels objectes ja diuen què són.
         ItemsRow(blue, red, padding, if (compact) 18.dp else 20.dp)
         DiffRow(Icons.AutoMirrored.Filled.TrendingUp, R.string.player_level, blue, red, padding, { level }) { it.toString() }
-        DiffRow(Icons.Filled.Stars, R.string.player_gold, blue, red, padding, { gold }, diffFormat = ::goldDiffText, format = ::goldText)
+        DiffRow(null, R.string.player_gold, blue, red, padding, { gold }, diffFormat = ::goldDiffText, format = ::goldText)
         if (live) {
-            DiffRow(Icons.Filled.Savings, R.string.player_net_worth, blue, red, padding, { netWorth }, diffFormat = ::goldDiffText, format = ::goldText)
+            DiffRow(null, R.string.player_net_worth, blue, red, padding, { netWorth }, diffFormat = ::goldDiffText, format = ::goldText)
         }
         DiffRow(Icons.Filled.Agriculture, R.string.player_cs, blue, red, padding, { cs }) { it.toString() }
         DiffRow(Icons.Filled.GpsFixed, R.string.player_kda, blue, red, padding, { kda }) { kdaText(it) }
@@ -320,7 +321,7 @@ private fun MatchupDetails(blue: PlayerStats?, red: PlayerStats?, live: Boolean,
  */
 @Composable
 private fun <T> DiffRow(
-    icon: ImageVector,
+    icon: ImageVector?,
     label: Int,
     blue: PlayerStats?,
     red: PlayerStats?,
@@ -350,7 +351,7 @@ private fun <T> DiffRow(
  */
 @Composable
 private fun CompareLine(
-    icon: ImageVector,
+    icon: ImageVector?,
     label: String,
     blue: String,
     red: String,
@@ -362,7 +363,7 @@ private fun CompareLine(
         modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = label, tint = RiotColors.TextTertiary, modifier = Modifier.size(16.dp))
+        LineIcon(icon, contentDescription = label)
         Spacer(Modifier.width(8.dp))
         Text(
             blue,
@@ -381,7 +382,22 @@ private fun CompareLine(
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        Icon(icon, contentDescription = null, tint = RiotColors.TextTertiary, modifier = Modifier.size(16.dp))
+        LineIcon(icon, contentDescription = null)
+    }
+}
+
+/**
+ * Icona dels laterals d'una línia de la comparació. Sense icona ([icon] `null`), la de l'or: les
+ * mateixes monedes que a la fila de l'or dels equips ([GoldCoinsIcon]), per a l'or total i l'actual.
+ */
+@Composable
+private fun LineIcon(icon: ImageVector?, contentDescription: String?) {
+    if (icon != null) {
+        Icon(icon, contentDescription = contentDescription, tint = RiotColors.TextTertiary, modifier = Modifier.size(16.dp))
+    } else {
+        Box(Modifier.semantics { if (contentDescription != null) this.contentDescription = contentDescription }) {
+            GoldCoinsIcon(16.dp)
+        }
     }
 }
 
@@ -398,9 +414,17 @@ private fun <T : Comparable<T>> leaderOf(blue: T?, red: T?): Leader? = when {
  * Diferència entre els dos jugadors, com a la retransmissió: el número (sempre positiu) dins d'una
  * pastilla amb una marca del color de l'equip que va davant, al seu costat i apuntant-hi. Si van
  * igualats, el número surt en gris i sense marca; si falta algun jugador, no surt res.
+ * [textStyle] i [height] permeten fer-la més gran (p. ex. a la fila de l'or dels equips, perquè
+ * el número tingui la mida de l'or de cada equip); la marca creix amb l'alçada.
  */
 @Composable
-private fun <T> Difference(blue: T?, red: T?, format: (T) -> String) where T : Number, T : Comparable<T> {
+internal fun <T> Difference(
+    blue: T?,
+    red: T?,
+    textStyle: TextStyle = MaterialTheme.typography.labelSmall,
+    height: Dp = 16.dp,
+    format: (T) -> String,
+) where T : Number, T : Comparable<T> {
     if (blue == null || red == null) return
     val leader = leaderOf(blue, red)
     @Suppress("UNCHECKED_CAST")
@@ -409,26 +433,27 @@ private fun <T> Difference(blue: T?, red: T?, format: (T) -> String) where T : N
         else -> kotlin.math.abs(blue.toDouble() - red.toDouble()) as T
     }
     Row(
-        modifier = Modifier.height(16.dp).clip(RoundedCornerShape(3.dp)).background(RiotColors.Chip),
+        modifier = Modifier.height(height).clip(RoundedCornerShape(height * 0.19f)).background(RiotColors.Chip),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DiffFlag(RiotColors.BlueSide, pointsLeft = true, visible = leader == Leader.BLUE)
+        val flagWidth = height * 0.375f
+        DiffFlag(RiotColors.BlueSide, pointsLeft = true, visible = leader == Leader.BLUE, width = flagWidth)
         Text(
             text = format(diff),
-            style = MaterialTheme.typography.labelSmall,
+            style = textStyle,
             fontWeight = FontWeight.Bold,
             color = if (leader == null) RiotColors.TextTertiary else RiotColors.TextPrimary,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = height * 0.25f),
         )
-        DiffFlag(RiotColors.RedSide, pointsLeft = false, visible = leader == Leader.RED)
+        DiffFlag(RiotColors.RedSide, pointsLeft = false, visible = leader == Leader.RED, width = flagWidth)
     }
 }
 
 /** Marca de la diferència: una barra del color de l'equip amb punta cap a fora (cap al seu jugador). */
 @Composable
-private fun DiffFlag(color: Color, pointsLeft: Boolean, visible: Boolean) {
-    Canvas(Modifier.width(6.dp).fillMaxHeight()) {
+private fun DiffFlag(color: Color, pointsLeft: Boolean, visible: Boolean, width: Dp = 6.dp) {
+    Canvas(Modifier.width(width).fillMaxHeight()) {
         if (!visible) return@Canvas
         val w = size.width
         val h = size.height
@@ -474,7 +499,7 @@ private inline fun PlayerStats?.text(value: PlayerStats.() -> String): String = 
 private fun goldText(gold: Int): String = String.format(Locale.ROOT, "%.1fk", gold / 1000.0)
 
 /** Diferència d'or: "1.2k" a partir de mil, si no el número sencer ("271"). */
-private fun goldDiffText(diff: Int): String = if (diff >= 1000) goldText(diff) else diff.toString()
+internal fun goldDiffText(diff: Int): String = if (diff >= 1000) goldText(diff) else diff.toString()
 
 private fun kdaText(kda: Double): String = String.format(Locale.getDefault(), "%.1f", kda)
 

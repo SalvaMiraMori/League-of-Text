@@ -167,6 +167,7 @@ private class MockGame(
             stats = timeline.statsAt(t),
             draft = mockDraft(),
             players = mockPlayers(t, timeline.statsAt(t)),
+            goldTimeline = timeline.goldTimeline(t),
         )
     }
 
@@ -248,6 +249,7 @@ private class MockGame(
                     redTeam = red.code,
                     stats = event.stats,
                     players = mockPlayers(event.seconds, event.stats),
+                    playingSeconds = event.seconds,
                 )
             }
             .reversed()
@@ -431,6 +433,12 @@ private class MockTimeline(
             out += MockEvent(seconds, "game_end", "${name(blueWins)} wins the game!", side(blueWins), b, r)
         }
         events = out
+    }
+
+    /** Gràfic d'or com el desa el backend: un punt per minut fins a [seconds]. */
+    fun goldTimeline(seconds: Int): List<GoldPoint> = (0..seconds / 60).map { minute ->
+        val stats = statsAt(minute * 60)
+        GoldPoint(minute * 60, stats.blue.gold, stats.red.gold)
     }
 
     fun statsAt(seconds: Int): GameStats {

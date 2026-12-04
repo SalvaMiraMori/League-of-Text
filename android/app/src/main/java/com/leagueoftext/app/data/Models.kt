@@ -94,7 +94,83 @@ data class Game(
     val draft: Draft? = null,
     /** Estadístiques de cada jugador (només amb GRID): les actuals en directe, les finals si s'ha acabat. */
     val players: GamePlayers? = null,
+    /** Or de cada equip un cop per minut de joc (camp `goldTimeline`), per al gràfic d'or. */
+    val goldTimeline: List<GoldPoint> = emptyList(),
 )
+
+/** Or total de cada equip en un moment de la partida (un punt del gràfic d'or). */
+data class GoldPoint(val seconds: Int, val blue: Int, val red: Int) {
+    /** Diferència d'or: positiva si va davant el blau, negativa si va davant el vermell. */
+    val diff: Int get() = blue - red
+}
+
+/**
+ * Punts del gràfic d'or fins a [untilSeconds]: els desats pel backend (un per minut) i, al final,
+ * l'or de [current] en aquell moment (l'actual en directe, el de la notificació a la cronologia).
+ * Així la corba arriba fins al moment exacte encara que l'últim punt desat sigui d'uns segons abans.
+ */
+fun goldCurve(timeline: List<GoldPoint>, untilSeconds: Int, current: GameStats?): List<GoldPoint> {
+    val points = timeline.filter { it.seconds <= untilSeconds }.sortedBy { it.seconds }.toMutableList()
+    if (current != null && (current.blue.gold > 0 || current.red.gold > 0)) {
+        val now = GoldPoint(untilSeconds, current.blue.gold, current.red.gold)
+        when {
+            points.lastOrNull()?.seconds == untilSeconds -> points[points.lastIndex] = now
+            points.isEmpty() || untilSeconds > points.last().seconds -> points += now
+        }
+    }
+    return points
+}
+
+/**
+ * Diferència d'or en un moment qualsevol de la partida, interpolant entre els dos punts del
+ * gràfic més propers (abans del primer o després de l'últim, el valor d'aquell punt). `null` si
+ * no hi ha punts.
+ */
+fun goldDiffAt(points: List<GoldPoint>, seconds: Int): Int? {
+    if (points.isEmpty()) return null
+    if (seconds <= points.first().seconds) return points.first().diff
+    if (seconds >= points.last().seconds) return points.last().diff
+    val after = points.indexOfFirst { it.seconds >= seconds }
+    val a = points[after - 1]
+    val b = points[after]
+    val t = (seconds - a.seconds).toFloat() / (b.seconds - a.seconds)
+    return Math.round(a.diff + (b.diff - a.diff) * t)
+}
+
+/**
+ * Objectiu marcat sota el gràfic d'or: el moment, l'equip que l'ha fet, el tipus (drac, baró,
+ * torre…) i el text de la notificació («GEN killed Baron Nashor!»), que surt en tocar la icona.
+ */
+data class GoldMarker(val seconds: Int, val side: EventSide, val type: EventType, val text: String = "")
+
+/** Kills que es marquen al gràfic d'or (amb una icona més petita que els objectius). */
+val GOLD_KILL_TYPES = listOf(EventType.KILL, EventType.FIRST_BLOOD, EventType.MULTIKILL)
+
+/** Tipus d'esdeveniment que es marquen al gràfic d'or: les kills i els objectius. */
+val GOLD_MARKER_TYPES = GOLD_KILL_TYPES + listOf(EventType.DRAGON, EventType.ELDER, EventType.BARON, EventType.TOWER, EventType.INHIBITOR)
+
+/**
+ * Marques del gràfic d'or a partir de la cronologia: kills (també la primera sang i les
+ * multikills), dracs, Elder, barons, torres i inhibidors fins a la notificació [until] (inclosa),
+ * o tots si és `null`. La primera torre es marca com una torre.
+ */
+fun goldMarkers(events: List<GameEvent>, until: GameEvent? = null): List<GoldMarker> = events
+    .filter { until == null || it.order <= until.order }
+    .mapNotNull { event ->
+        val side = event.side ?: return@mapNotNull null
+        val type = if (event.type == EventType.FIRST_TOWER) EventType.TOWER else event.type
+        if (type in GOLD_MARKER_TYPES) GoldMarker(event.playingSeconds, side, type, event.text) else null
+    }
+    .sortedBy { it.seconds }
+
+/** Diferència d'or curta i sense signe: 850 -> "850", 2340 -> "2.3k", 12000 -> "12k". */
+fun goldDiffLabel(diff: Int): String {
+    val value = kotlin.math.abs(diff)
+    if (value < 1000) return value.toString()
+    // Arrodonit a les centenes; a partir de 10k, als milers.
+    val tenths = if (value >= 9_950) Math.round(value / 1000.0) * 10 else Math.round(value / 100.0)
+    return if (tenths % 10 == 0L) "${tenths / 10}k" else "${tenths / 10}.${tenths % 10}k"
+}
 
 /** Abreviatura d'una posició del backend ("TOP", "JGL", "MID", "ADC", "SUP"), o buida si no se sap. */
 fun positionLabel(role: String): String = when (role) {
@@ -282,6 +358,8 @@ data class GameEvent(
     val stats: GameStats?,
     /** Estat dels jugadors en el moment de la notificació (només amb GRID). */
     val players: GamePlayers? = null,
+    /** Temps de joc de la notificació en segons (el mateix que [playingTime]). */
+    val playingSeconds: Int = 0,
 ) {
     /**
      * Si la notificació té resum (estadístiques i jugadors) per desplegar. El draft i l'inici de la

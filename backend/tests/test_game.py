@@ -174,3 +174,37 @@ def test_late_start_with_livestats_does_not_guess_first_blood_or_multikills(wind
     assert game.first_blood and game.first_tower
     assert game.teams["blue"].participants[1].killing_spree == 3
     assert game.teams["red"].participants[6].killing_spree == 0
+
+
+# --------------------------------------------------------------------------- gràfic d'or
+
+
+def test_gold_timeline_records_one_point_per_minute(window, make_frame, make_team):
+    game, _ = start(window)
+    assert game.gold_timeline == [{"seconds": 0, "blue": 2500, "red": 2500}]
+    # Lectures cada 15 s: només la primera de cada minut nou afegeix un punt.
+    for second, blue_gold in ((15, 2600), (45, 2700), (60, 2800), (75, 2900), (125, 3500)):
+        ts = f"2026-11-14T08:{second // 60:02d}:{second % 60:02d}.000Z"
+        game.update(make_frame(ts, blue=make_team(gold=blue_gold)))
+    assert [(p["seconds"], p["blue"]) for p in game.gold_timeline] == [(0, 2500), (60, 2800), (125, 3500)]
+
+
+def test_gold_timeline_skips_pauses_and_keeps_final_point(window, make_frame, make_team):
+    game, _ = start(window)
+    game.update(make_frame("2026-11-14T08:01:00.000Z", blue=make_team(gold=3000)))
+    game.update(make_frame("2026-11-14T08:01:30.000Z", state="paused"))
+    assert len(game.gold_timeline) == 2
+    game.update(make_frame("2026-11-14T08:03:00.000Z", blue=make_team(gold=3100)))  # 01:30 de joc
+    assert len(game.gold_timeline) == 2  # mateix minut que l'últim punt
+    game.update(make_frame("2026-11-14T08:03:20.000Z", state="finished", red=make_team(offset=5, gold=9000)))
+    assert game.gold_timeline[-1] == {"seconds": 110, "blue": 2500, "red": 9000}
+
+
+def test_gold_timeline_late_start_and_roundtrip(window, make_frame, make_team):
+    # GRID dona el temps de joc: el joc es veu per primer cop al minut 25 i el gràfic comença allà.
+    late = make_frame("2026-11-14T08:25:00.000Z", blue=make_team(gold=40000), red=make_team(offset=5, gold=38000))
+    window["frames"] = [{**late, "clockSeconds": 1500}]
+    game = Game.start("m1", "g1", window, 1)
+    assert game.gold_timeline == [{"seconds": 1500, "blue": 40000, "red": 38000}]
+    restored = Game.from_dict(json.loads(json.dumps(game.to_dict())))
+    assert restored.gold_timeline == game.gold_timeline

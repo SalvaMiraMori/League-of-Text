@@ -14,6 +14,7 @@ entre ``ScheduledMatches``, ``LiveMatches`` i ``CompletedMatches``)::
             players{blue[...], red[...]}: per posició, {playerId, player, champion, image, role, kills, deaths,
                 assists, level, gold, netWorth, items[{name, image}], kda, killParticipation, visionScore, cs,
                 alive, health, maxHealth, multikills{"2": n…}}   (només GRID)
+            goldTimeline[{seconds, blue, red}]: or de cada equip un cop per minut (gràfic d'or)
             engine: estat intern del backend (Game.to_dict)
             Notifications/{seq}: type, text, playingTime, side, stats{...}, players{...} (en aquell moment)
 
@@ -214,6 +215,7 @@ def save_game(game: Game, events: list[GameEvent]) -> None:
             "stats": game.current_stats(),
             "draft": game.draft,
             "players": game.players,
+            "goldTimeline": game.gold_timeline,
             "engine": game.to_dict(),
             "updatedAt": firestore.SERVER_TIMESTAMP,
         },

@@ -6,6 +6,13 @@ import com.leagueoftext.app.data.EventType
 import com.leagueoftext.app.data.FirestoreParsers
 import com.leagueoftext.app.data.GameEvent
 import com.leagueoftext.app.data.GameStats
+import com.leagueoftext.app.data.EventSide
+import com.leagueoftext.app.data.GoldMarker
+import com.leagueoftext.app.data.GoldPoint
+import com.leagueoftext.app.data.goldCurve
+import com.leagueoftext.app.data.goldDiffAt
+import com.leagueoftext.app.data.goldDiffLabel
+import com.leagueoftext.app.data.goldMarkers
 import com.leagueoftext.app.data.MatchState
 import com.leagueoftext.app.data.LineupSlot
 import com.leagueoftext.app.data.PlayerItem
@@ -162,5 +169,89 @@ class ParsingTest {
         assertTrue(event(EventType.GAME_START, "25:00").hasSummary)
         assertTrue(event(EventType.KILL, "07:00").hasSummary)
         assertFalse(event(EventType.KILL, "07:00", withStats = false).hasSummary)
+    }
+
+    // ------------------------------------------------------------------ gràfic d'or
+
+    private fun stats(blueGold: Int, redGold: Int) = GameStats(TeamStats(gold = blueGold), TeamStats(gold = redGold))
+
+    private val timeline = listOf(
+        GoldPoint(0, 2500, 2500),
+        GoldPoint(60, 2700, 2600),
+        GoldPoint(120, 3200, 3400),
+        GoldPoint(180, 4000, 4300),
+    )
+
+    @Test
+    fun goldCurveEndsWithTheCurrentGold() {
+        // Notificació a 02:15: els punts fins aquell moment i l'or de la notificació.
+        val curve = goldCurve(timeline, 135, stats(3300, 3600))
+        assertEquals(listOf(0, 60, 120, 135), curve.map { it.seconds })
+        assertEquals(-300, curve.last().diff)
+        // Si l'últim punt és del mateix segon, se substitueix.
+        assertEquals(listOf(0, 60), goldCurve(timeline, 60, stats(2800, 2600)).map { it.seconds })
+        assertEquals(200, goldCurve(timeline, 60, stats(2800, 2600)).last().diff)
+    }
+
+    @Test
+    fun goldCurveWithoutTimelineHasASinglePoint() {
+        // Partits importats o notificacions antigues: no hi ha prou punts per dibuixar el gràfic.
+        assertEquals(1, goldCurve(emptyList(), 1500, stats(40000, 38000)).size)
+        assertEquals(timeline, goldCurve(timeline, 180, null))
+    }
+
+    @Test
+    fun goldDiffIsInterpolatedBetweenPoints() {
+        // Diferències: 0, +100, -200, -300.
+        assertEquals(0, goldDiffAt(timeline, 0))
+        assertEquals(50, goldDiffAt(timeline, 30))
+        assertEquals(-50, goldDiffAt(timeline, 90))
+        assertEquals(-300, goldDiffAt(timeline, 500))
+        assertNull(goldDiffAt(emptyList(), 60))
+    }
+
+    @Test
+    fun goldDiffLabels() {
+        assertEquals("850", goldDiffLabel(-850))
+        assertEquals("2.3k", goldDiffLabel(2340))
+        assertEquals("3k", goldDiffLabel(2960))
+        assertEquals("9.9k", goldDiffLabel(9949))
+        assertEquals("10k", goldDiffLabel(9950))
+        assertEquals("12k", goldDiffLabel(12400))
+    }
+
+    @Test
+    fun goldMarkersComeFromObjectivesUntilTheNotification() {
+        fun event(order: Int, seconds: Int, type: EventType, side: EventSide?) = GameEvent(
+            id = "$order", order = order, type = type, text = "", playingTime = Formatters.clock(seconds),
+            side = side, blueTeam = "T1", redTeam = "GEN", stats = null, playingSeconds = seconds,
+        )
+        val events = listOf(
+            event(5, 900, EventType.BARON, EventSide.RED),
+            event(4, 600, EventType.TOWER, EventSide.RED),
+            event(3, 600, EventType.FIRST_TOWER, EventSide.BLUE),
+            event(2, 400, EventType.KILL, EventSide.BLUE),
+            event(1, 300, EventType.DRAGON, EventSide.BLUE),
+            event(0, 0, EventType.GAME_START, null),
+        )
+        assertEquals(
+            listOf(
+                GoldMarker(300, EventSide.BLUE, EventType.DRAGON),
+                GoldMarker(400, EventSide.BLUE, EventType.KILL),
+                GoldMarker(600, EventSide.BLUE, EventType.TOWER),
+            ),
+            goldMarkers(events, until = events[2]),
+        )
+        // Tot menys l'inici de la partida (no té costat).
+        assertEquals(5, goldMarkers(events).size)
+    }
+
+    @Test
+    fun parsesTheGoldTimeline() {
+        val parsed = FirestoreParsers.goldTimeline(
+            listOf(mapOf("seconds" to 60L, "blue" to 2700L, "red" to 2600L), mapOf("seconds" to 0L, "blue" to 2500L, "red" to 2500L), "x"),
+        )
+        assertEquals(listOf(GoldPoint(0, 2500, 2500), GoldPoint(60, 2700, 2600)), parsed)
+        assertTrue(FirestoreParsers.goldTimeline(null).isEmpty())
     }
 }
