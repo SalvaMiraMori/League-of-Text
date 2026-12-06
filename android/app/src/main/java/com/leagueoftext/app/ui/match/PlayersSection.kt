@@ -345,9 +345,9 @@ private fun <T> DiffRow(
 }
 
 /**
- * Línia de la comparació: la icona del camp als dos laterals (sense etiqueta; el nom només és per a
- * l'accessibilitat), el valor de cada jugador al costat de la seva icona i, al mig, [center] (la
- * diferència, si n'hi ha). El valor del que va davant ([leader]) surt en negreta i el de l'altre, en gris.
+ * Línia de la comparació: la icona del camp als dos laterals (sense etiqueta; tocant-la surt el
+ * nom), el valor de cada jugador al costat de la seva icona i, al mig, [center] (la diferència, si
+ * n'hi ha). El valor del que va davant ([leader]) surt en negreta i el de l'altre, en gris.
  */
 @Composable
 private fun CompareLine(
@@ -363,7 +363,7 @@ private fun CompareLine(
         modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LineIcon(icon, contentDescription = label)
+        LineIcon(icon, label, contentDescription = label)
         Spacer(Modifier.width(8.dp))
         Text(
             blue,
@@ -382,21 +382,24 @@ private fun CompareLine(
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        LineIcon(icon, contentDescription = null)
+        LineIcon(icon, label, contentDescription = null)
     }
 }
 
 /**
- * Icona dels laterals d'una línia de la comparació. Sense icona ([icon] `null`), la de l'or: les
+ * Icona dels laterals d'una línia de la comparació; tocant-la surt una bombolla amb el nom del camp
+ * ([NamedIcon]). Sense icona ([icon] `null`), la de l'or: les
  * mateixes monedes que a la fila de l'or dels equips ([GoldCoinsIcon]), per a l'or total i l'actual.
  */
 @Composable
-private fun LineIcon(icon: ImageVector?, contentDescription: String?) {
-    if (icon != null) {
-        Icon(icon, contentDescription = contentDescription, tint = RiotColors.TextTertiary, modifier = Modifier.size(16.dp))
-    } else {
-        Box(Modifier.semantics { if (contentDescription != null) this.contentDescription = contentDescription }) {
-            GoldCoinsIcon(16.dp)
+private fun LineIcon(icon: ImageVector?, name: String, contentDescription: String?) {
+    NamedIcon(name) {
+        if (icon != null) {
+            Icon(icon, contentDescription = contentDescription, tint = RiotColors.TextTertiary, modifier = Modifier.size(16.dp))
+        } else {
+            Box(Modifier.semantics { if (contentDescription != null) this.contentDescription = contentDescription }) {
+                GoldCoinsIcon(16.dp)
+            }
         }
     }
 }
@@ -490,7 +493,8 @@ private fun ItemIcons(items: List<PlayerItem>, alignEnd: Boolean, size: Dp) {
         horizontalArrangement = Arrangement.spacedBy(3.dp, if (alignEnd) Alignment.End else Alignment.Start),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        for (item in items) ChampionIcon(item.name, item.image, size = size)
+        // Tocant un objecte surt el seu nom.
+        for (item in items) NamedIcon(item.name) { ChampionIcon(item.name, item.image, size = size) }
     }
 }
 

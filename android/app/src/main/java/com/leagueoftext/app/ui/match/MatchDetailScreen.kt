@@ -646,27 +646,28 @@ private fun StatsBlock(
         GoldBar(stats.blue.gold, stats.red.gold, horizontalPadding)
     }
     Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
-    StatRow(Icons.Filled.GpsFixed, stringResource(R.string.stat_kills), stats.blue.kills.toString(), stats.red.kills.toString(), horizontalPadding, rowPadding, compact)
-    StatRow(Icons.Filled.Castle, stringResource(R.string.stat_towers), stats.blue.towers.toString(), stats.red.towers.toString(), horizontalPadding, rowPadding, compact)
-    // Plaques (fins al minut 14) i larves: només amb GRID. Un «–» si se'n sap la d'un sol equip.
+    StatRow(Icons.Filled.GpsFixed, stringResource(R.string.stat_kills), stats.blue.kills, stats.red.kills, horizontalPadding, rowPadding, compact)
+    StatRow(Icons.Filled.Castle, stringResource(R.string.stat_towers), stats.blue.towers, stats.red.towers, horizontalPadding, rowPadding, compact)
+    // Plaques (fins al minut 14) i larves: només amb GRID. Un «–» (i sense diferència) si se'n sap
+    // la d'un sol equip.
     if (stats.hasPlates) {
-        StatRow(Icons.Filled.Layers, stringResource(R.string.stat_plates), stats.blue.plates?.toString() ?: "–", stats.red.plates?.toString() ?: "–", horizontalPadding, rowPadding, compact)
+        StatRow(Icons.Filled.Layers, stringResource(R.string.stat_plates), stats.blue.plates, stats.red.plates, horizontalPadding, rowPadding, compact)
     }
     // L'indicador de l'Elder va a la fila dels dracs i el del baró a la dels barons, del costat de l'equip.
     val elder = { team: TeamStats -> buffBadge(team.elderBuffLeft(seconds), showBuffs, RiotColors.Elder, R.string.buff_elder_left, compact) }
     val baron = { team: TeamStats -> buffBadge(team.baronBuffLeft(seconds), showBuffs, RiotColors.Baron, R.string.buff_baron_left, compact) }
     StatRow(
-        Icons.Filled.Whatshot, stringResource(R.string.stat_dragons), stats.blue.dragons.toString(), stats.red.dragons.toString(),
+        Icons.Filled.Whatshot, stringResource(R.string.stat_dragons), stats.blue.dragons, stats.red.dragons,
         horizontalPadding, rowPadding, compact, blueBadge = elder(stats.blue), redBadge = elder(stats.red),
     )
     if (stats.hasVoidGrubs) {
-        StatRow(Icons.Filled.BugReport, stringResource(R.string.stat_voidgrubs), (stats.blue.voidGrubs ?: 0).toString(), (stats.red.voidGrubs ?: 0).toString(), horizontalPadding, rowPadding, compact)
+        StatRow(Icons.Filled.BugReport, stringResource(R.string.stat_voidgrubs), stats.blue.voidGrubs ?: 0, stats.red.voidGrubs ?: 0, horizontalPadding, rowPadding, compact)
     }
     StatRow(
-        Icons.Filled.AutoAwesome, stringResource(R.string.stat_barons), stats.blue.barons.toString(), stats.red.barons.toString(),
+        Icons.Filled.AutoAwesome, stringResource(R.string.stat_barons), stats.blue.barons, stats.red.barons,
         horizontalPadding, rowPadding, compact, blueBadge = baron(stats.blue), redBadge = baron(stats.red),
     )
-    StatRow(Icons.Filled.Shield, stringResource(R.string.stat_inhibitors), stats.blue.inhibitors.toString(), stats.red.inhibitors.toString(), horizontalPadding, rowPadding, compact)
+    StatRow(Icons.Filled.Shield, stringResource(R.string.stat_inhibitors), stats.blue.inhibitors, stats.red.inhibitors, horizontalPadding, rowPadding, compact)
 }
 
 /**
@@ -678,12 +679,13 @@ private fun StatsBlock(
 private fun GoldRow(stats: GameStats, horizontalPadding: Dp, verticalPadding: Dp, compact: Boolean) {
     val valueStyle = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium
     val iconSize = if (compact) 14.dp else 16.dp
+    val goldName = stringResource(R.string.stat_gold)
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            GoldCoinsIcon(iconSize)
+            NamedIcon(goldName) { GoldCoinsIcon(iconSize) }
             Spacer(Modifier.width(5.dp))
             Text(stats.blue.goldLabel, style = valueStyle, color = RiotColors.TextPrimary)
         }
@@ -692,7 +694,7 @@ private fun GoldRow(stats: GameStats, horizontalPadding: Dp, verticalPadding: Dp
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Text(stats.red.goldLabel, style = valueStyle, color = RiotColors.TextPrimary)
             Spacer(Modifier.width(5.dp))
-            GoldCoinsIcon(iconSize)
+            NamedIcon(goldName) { GoldCoinsIcon(iconSize) }
         }
     }
 }
@@ -799,12 +801,19 @@ private fun BuffBadge(left: Int, color: Color, description: String, compact: Boo
     }
 }
 
+/**
+ * Fila d'estadístiques dels equips, com les de la comparació de jugadors: la icona als dos laterals
+ * (sense etiqueta; tocant-la surt una bombolla amb [label], vegeu [NamedIcon]), el valor de cada equip al costat de la
+ * seva icona i, al mig, la diferència marcada cap a l'equip que va davant ([Difference]). El valor
+ * del que va davant surt en negreta i el de l'altre, en gris. Un valor `null` surt com a «–» i
+ * aleshores no hi ha diferència.
+ */
 @Composable
 internal fun StatRow(
     icon: ImageVector,
     label: String,
-    blue: String,
-    red: String,
+    blue: Int?,
+    red: Int?,
     horizontalPadding: Dp,
     verticalPadding: Dp,
     compact: Boolean,
@@ -813,30 +822,50 @@ internal fun StatRow(
     redBadge: (@Composable () -> Unit)? = null,
 ) {
     val valueStyle = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium
-    val labelStyle = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium
+    val iconSize = if (compact) 14.dp else 16.dp
+    val blueLeads = blue != null && red != null && blue > red
+    val redLeads = blue != null && red != null && red > blue
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        NamedIcon(label) { Icon(icon, contentDescription = label, tint = RiotColors.TextTertiary, modifier = Modifier.size(iconSize)) }
+        Spacer(Modifier.width(8.dp))
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Text(blue, style = valueStyle, color = RiotColors.TextPrimary)
+            Text(
+                blue?.toString() ?: "–",
+                style = valueStyle,
+                fontWeight = if (blueLeads) FontWeight.Bold else FontWeight.Normal,
+                color = if (redLeads) RiotColors.TextSecondary else RiotColors.TextPrimary,
+            )
             blueBadge?.let {
                 Spacer(Modifier.width(8.dp))
                 it()
             }
         }
-        Icon(icon, contentDescription = null, tint = RiotColors.TextTertiary, modifier = Modifier.size(if (compact) 14.dp else 16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = labelStyle, color = RiotColors.TextSecondary)
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.width(TEAM_DIFF_WIDTH)) {
+            Difference(blue, red, height = if (compact) 16.dp else 18.dp) { it.toString() }
+        }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             redBadge?.let {
                 it()
                 Spacer(Modifier.width(8.dp))
             }
-            Text(red, style = valueStyle, color = RiotColors.TextPrimary, textAlign = TextAlign.End)
+            Text(
+                red?.toString() ?: "–",
+                style = valueStyle,
+                fontWeight = if (redLeads) FontWeight.Bold else FontWeight.Normal,
+                color = if (blueLeads) RiotColors.TextSecondary else RiotColors.TextPrimary,
+                textAlign = TextAlign.End,
+            )
         }
+        Spacer(Modifier.width(8.dp))
+        NamedIcon(label) { Icon(icon, contentDescription = null, tint = RiotColors.TextTertiary, modifier = Modifier.size(iconSize)) }
     }
 }
+
+/** Amplada fixa de la columna de la diferència a les files dels equips: així els valors queden alineats. */
+private val TEAM_DIFF_WIDTH = 48.dp
 
 @Composable
 private fun EventRow(
