@@ -208,3 +208,88 @@ def test_gold_timeline_late_start_and_roundtrip(window, make_frame, make_team):
     assert game.gold_timeline == [{"seconds": 1500, "blue": 40000, "red": 38000}]
     restored = Game.from_dict(json.loads(json.dumps(game.to_dict())))
     assert restored.gold_timeline == game.gold_timeline
+
+
+# --------------------------------------------------------------------------- objectius secundaris
+
+
+def grid_team(offset=0, grubs=0, heralds=0, plates=0, **kwargs):
+    """Fotograma d'equip amb els camps que només dona GRID."""
+    from conftest import team_frame
+
+    return {**team_frame(offset=offset, **kwargs), "voidGrubs": grubs, "heralds": heralds, "turretPlates": plates}
+
+
+def ts(seconds):
+    return f"2026-11-14T08:{seconds // 60:02d}:{seconds % 60:02d}.000Z"
+
+
+def test_voidgrubs_and_herald_notifications(window, make_frame):
+    game, _ = start(window)
+    game.update(make_frame(ts(360), blue=grid_team(grubs=2), red=grid_team(offset=5)))
+    game.update(make_frame(ts(375), blue=grid_team(grubs=3), red=grid_team(offset=5)))
+    game.update(make_frame(ts(840), blue=grid_team(grubs=3), red=grid_team(offset=5, heralds=1)))
+    events = game.drain_events()
+    assert texts(events) == [
+        "T1 killed 2 Voidgrubs.",
+        "T1 killed a Voidgrub (3 in total).",
+        "GEN killed the Rift Herald!",
+    ]
+    assert [e.type for e in events] == ["voidgrubs", "voidgrubs", "herald"]
+    assert events[1].stats["blue"]["voidGrubs"] == 3
+    assert events[2].side == "red"
+
+
+def test_plates_are_frozen_at_minute_14(window, make_frame):
+    game, _ = start(window)
+    game.update(make_frame(ts(600), blue=grid_team(plates=3), red=grid_team(offset=5, plates=1)))
+    assert game.current_stats()["blue"]["plates"] == 3
+    game.update(make_frame(ts(840), blue=grid_team(plates=4), red=grid_team(offset=5, plates=1)))
+    # Després del minut 14 GRID compta trams de vida de les torres: el valor no canvia.
+    game.update(make_frame(ts(900), blue=grid_team(plates=10, towers=1), red=grid_team(offset=5, plates=6)))
+    stats = game.current_stats()
+    assert (stats["blue"]["plates"], stats["red"]["plates"]) == (4, 1)
+    restored = Game.from_dict(json.loads(json.dumps(game.to_dict())))
+    assert restored.plates == {"blue": 4, "red": 1}
+
+
+def test_plates_unknown_without_grid_or_after_late_start(window, make_frame, deepcopy):
+    game, _ = start(window)  # livestats: sense comptadors de plaques ni larves
+    game.update(make_frame(ts(300)))
+    assert "plates" not in game.current_stats()["blue"]
+    assert "voidGrubs" not in game.current_stats()["blue"]
+    late = deepcopy(window)
+    late["frames"] = [{**make_frame(ts(1500), blue=grid_team(plates=12), red=grid_team(offset=5)), "clockSeconds": 1500}]
+    game = Game.start("m1", "g1", late, 1)
+    assert "plates" not in game.current_stats()["blue"]
+
+
+def test_baron_buff_is_shown_while_active(window, make_frame):
+    game, _ = start(window)
+    game.update(make_frame(ts(1500), blue=grid_team(barons=1), red=grid_team(offset=5)))
+    baron = game.drain_events()[-1]
+    assert baron.type == "baron"
+    assert baron.stats["blue"]["baronBuffUntil"] == 1680  # la notificació del baró ja el porta
+    game.update(make_frame(ts(1560), blue=grid_team(barons=1, kills={1: 1}), red=grid_team(offset=5)))
+    kill = game.drain_events()[-1]
+    assert kill.stats["blue"]["baronBuffUntil"] == 1680
+    assert "baronBuffUntil" not in kill.stats["red"]
+    game.update(make_frame(ts(1680), blue=grid_team(barons=1, kills={1: 2}), red=grid_team(offset=5)))
+    assert "baronBuffUntil" not in game.drain_events()[-1].stats["blue"]  # ja s'ha acabat
+
+
+def test_elder_buff_and_roundtrip(window, make_frame):
+    game, _ = start(window)
+    game.update(make_frame(ts(2000), red=grid_team(offset=5, dragons=["ocean", "elder"])))
+    events = game.drain_events()
+    assert texts(events)[-1] == "GEN killed the Elder Dragon!"
+    assert events[-1].stats["red"]["elderBuffUntil"] == 2150
+    restored = Game.from_dict(json.loads(json.dumps(game.to_dict())))
+    assert restored.current_stats()["red"]["elderBuffUntil"] == 2150
+
+
+def test_late_start_does_not_start_buffs(window, make_frame, deepcopy):
+    late = deepcopy(window)
+    late["frames"] = [{**make_frame(ts(1800), blue=grid_team(barons=1)), "clockSeconds": 1800}]
+    game = Game.start("m1", "g1", late, 1)
+    assert "baronBuffUntil" not in game.current_stats()["blue"]

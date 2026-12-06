@@ -373,13 +373,13 @@ Worlds
 | `slayOceanDrake`, `slayCloudDrake`, `slayMountainDrake`, `slayHextechDrake`, `slayChemtechDrake` | Drac elemental de cada tipus. L'infernal no ha sortit a la final: probablement és `slayInfernalDrake`, però cal confirmar-ho amb una altra sèrie. | Drac |
 | `slayElderDragon` | Drac ancestral | Drac (Elder) |
 | `slayBaron` | Baró Nashor | Baró |
-| `slayRiftHerald` | Herald | — |
-| `slayVoidGrub` | Larves del Buit | — |
+| `slayRiftHerald` | Herald | Herald |
+| `slayVoidGrub` | Larves del Buit | Larves (amb la quantitat) i fila «Larves» del resum |
 | `slayRiftScuttlerTop`, `slayRiftScuttlerBot` | Crancs del riu | — |
 | `destroyTower` | Torre | Torre |
 | `destroyFortifier` | **Inhibidor** | Inhibidor |
 | `destroyNexus` | Nexe (`completionCount` 1 a l'equip guanyador) | Resultat |
-| `destroyTurretPlateTop1`… `Mid3`, `Bot3` | Plaques de torre (carril + número de torre) | — |
+| `destroyTurretPlateTop1`… `Mid3`, `Bot3` | Trams de vida de cada torre (carril + número de torre), 5 per torre. Només els de les torres exteriors (`…1`) fins al minut 14 són plaques reals: després continuen comptant (la final acaba amb 15 a cada equip) | Fila «Plaques» del resum (exteriors fins al minut 14) |
 | `increaseLevel` | Pujades de nivell sumades de tot l'equip | — |
 
 - `completionCount` és acumulatiu: quan puja entre dues lectures, ha passat l'esdeveniment.

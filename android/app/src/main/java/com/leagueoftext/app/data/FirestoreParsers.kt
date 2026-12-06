@@ -184,13 +184,18 @@ internal object FirestoreParsers {
         return GameStats(blue, red)
     }
 
-    private fun teamStats(map: Map<*, *>) = TeamStats(
+    internal fun teamStats(map: Map<*, *>) = TeamStats(
         kills = map.int("kills"),
         gold = map.int("gold"),
         towers = map.int("towers"),
         inhibitors = map.int("inhibitors"),
         barons = map.int("barons"),
         dragons = map.int("dragons"),
+        // Només GRID: si no hi són, no es mostren (null) o no hi ha buff (0).
+        voidGrubs = (map["voidGrubs"] as? Number)?.toInt(),
+        plates = (map["plates"] as? Number)?.toInt(),
+        baronBuffUntil = map.int("baronBuffUntil"),
+        elderBuffUntil = map.int("elderBuffUntil"),
     )
 
     private fun legacyStats(doc: DocumentSnapshot): GameStats? {

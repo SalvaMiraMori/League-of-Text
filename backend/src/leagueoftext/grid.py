@@ -406,6 +406,16 @@ def _ordered_players(team: dict) -> list[dict]:
     return sorted(team.get("players") or [], key=lambda p: str(p.get("id", "")))
 
 
+#: Plaques de les torres exteriors (``destroyTurretPlateTop1``, ``…Mid1``, ``…Bot1``). GRID també
+#: compta «plaques» a les torres interiors (són trams de vida, no plaques reals): no es fan servir.
+_OUTER_PLATE = re.compile(r"^destroyTurretPlate(Top|Mid|Bot)1$")
+
+
+def outer_turret_plates(objectives: dict[str, int]) -> int:
+    """Plaques de les torres exteriors que ha tirat l'equip segons els comptadors de GRID."""
+    return sum(count for kind, count in objectives.items() if _OUTER_PLATE.match(kind))
+
+
 def _team_frame(team: dict, previous: dict | None, offset: int) -> dict:
     objectives = _objective_counts(team)
     first_tower = any(
@@ -435,6 +445,10 @@ def _team_frame(team: dict, previous: dict | None, offset: int) -> dict:
         "firstTower": first_tower,
         "inhibitors": objectives.get("destroyFortifier", 0),
         "barons": objectives.get("slayBaron", 0),
+        # Objectius secundaris (no són a livestats): vegeu Game._team_events i Game._update_plates.
+        "voidGrubs": objectives.get("slayVoidGrub", 0),
+        "heralds": objectives.get("slayRiftHerald", 0),
+        "turretPlates": outer_turret_plates(objectives),
         "dragons": merge_dragons((previous or {}).get("dragons", []), dragon_counts(objectives)),
         "participants": participants,
     }

@@ -72,11 +72,31 @@ data class TeamStats(
     val inhibitors: Int = 0,
     val barons: Int = 0,
     val dragons: Int = 0,
+    /** Larves del Buit (només GRID; `null` si la font no les dona). */
+    val voidGrubs: Int? = null,
+    /** Plaques de les torres exteriors fins al minut 14 (només GRID; `null` si no se saben). */
+    val plates: Int? = null,
+    /** Temps de joc (segons) en què s'acaba el buff del baró; 0 si l'equip no el té. */
+    val baronBuffUntil: Int = 0,
+    /** Temps de joc (segons) en què s'acaba el buff de l'Elder; 0 si l'equip no el té. */
+    val elderBuffUntil: Int = 0,
 ) {
     val goldLabel: String get() = String.format(java.util.Locale.ROOT, "%.1fk", gold / 1000.0)
+
+    /** Segons de buff del baró que queden a [seconds] (temps de joc), o 0 si no està actiu. */
+    fun baronBuffLeft(seconds: Int): Int = (baronBuffUntil - seconds).coerceAtLeast(0)
+
+    /** Segons de buff de l'Elder que queden a [seconds] (temps de joc), o 0 si no està actiu. */
+    fun elderBuffLeft(seconds: Int): Int = (elderBuffUntil - seconds).coerceAtLeast(0)
 }
 
-data class GameStats(val blue: TeamStats, val red: TeamStats)
+data class GameStats(val blue: TeamStats, val red: TeamStats) {
+    /** Hi ha recompte de larves (GRID): es mostra la fila «Larves». */
+    val hasVoidGrubs: Boolean get() = blue.voidGrubs != null || red.voidGrubs != null
+
+    /** Se saben les plaques (GRID i joc seguit abans del minut 14): es mostra la fila «Plaques». */
+    val hasPlates: Boolean get() = blue.plates != null || red.plates != null
+}
 
 data class Game(
     val id: String,
@@ -299,7 +319,7 @@ enum class EventSide { BLUE, RED }
 /** Tipus d'esdeveniment que genera el backend (camp ``type``). */
 enum class EventType {
     DRAFT, GAME_START, GAME_END, KILL, FIRST_BLOOD, MULTIKILL, TOWER, FIRST_TOWER, INHIBITOR,
-    BARON, DRAGON, ELDER, SOUL, PAUSE, UNPAUSE, OTHER;
+    BARON, DRAGON, ELDER, SOUL, VOIDGRUBS, HERALD, PAUSE, UNPAUSE, OTHER;
 
     companion object {
         fun from(value: String?, text: String): EventType = when (value) {
@@ -316,6 +336,8 @@ enum class EventType {
             "dragon" -> DRAGON
             "elder" -> ELDER
             "soul" -> SOUL
+            "voidgrubs" -> VOIDGRUBS
+            "herald" -> HERALD
             "pause" -> PAUSE
             "unpause" -> UNPAUSE
             else -> guessFromText(text)

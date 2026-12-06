@@ -56,6 +56,10 @@
     <string name="stat_dragons">Dragons</string>
     <string name="stat_barons">Barons</string>
     <string name="stat_inhibitors">Inhibitors</string>
+    <string name="stat_plates">Plates</string>
+    <string name="stat_voidgrubs">Voidgrubs</string>
+    <string name="buff_baron_left">Baron buff: %1$s left</string>
+    <string name="buff_elder_left">Elder buff: %1$s left</string>
     <string name="players_title">Players</string>
     <string name="draft_players_title">Draft &amp; players</string>
     <string name="player_items">Items</string>

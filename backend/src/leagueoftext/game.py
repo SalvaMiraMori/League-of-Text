@@ -38,6 +38,12 @@ PENTAKILL_WINDOW_S = 30
 CATCH_UP_MAX_EVENTS = 5
 #: Cada quant es desa un punt del gràfic d'or (``Game.gold_timeline``): un per minut de joc.
 GOLD_INTERVAL_S = 60
+#: Les plaques de les torres exteriors cauen al minut 14: fins llavors, els comptadors de GRID són
+#: plaques reals; després, trams de vida de la torre (vegeu :meth:`Game._update_plates`).
+PLATES_END_S = 14 * 60
+#: Durada dels buffs que es marquen al resum de l'equip mentre estan actius: Mà del Baró (3 min) i
+#: Aspecte del Drac Ancestral (2:30). Es compten des de la lectura en què es veu l'objectiu.
+BUFF_DURATIONS_S = {"baron": 180, "elder": 150}
 
 
 def draft_ready(draft: dict | None, playing_seconds: float = 0) -> bool:
@@ -77,6 +83,10 @@ def _multikill_from_counts(previous: dict, current: dict) -> Optional[int]:
     return min(5, max(increased)) if increased else 1
 
 
+def _optional_int(value) -> Optional[int]:
+    return None if value is None else int(value)
+
+
 # --------------------------------------------------------------------------- models
 
 
@@ -88,6 +98,9 @@ class TeamStats:
     inhibitors: int = 0
     barons: int = 0
     dragons: list[str] = field(default_factory=list)
+    #: Larves del Buit i heralds (només GRID; ``None`` si la font no els dona).
+    void_grubs: Optional[int] = None
+    heralds: Optional[int] = None
 
     @classmethod
     def from_frame(cls, team_frame: dict) -> "TeamStats":
@@ -102,10 +115,12 @@ class TeamStats:
             inhibitors=int(team_frame.get("inhibitors", 0)),
             barons=int(team_frame.get("barons", 0)),
             dragons=list(team_frame.get("dragons", [])),
+            void_grubs=_optional_int(team_frame.get("voidGrubs")),
+            heralds=_optional_int(team_frame.get("heralds")),
         )
 
     def to_dict(self) -> dict:
-        return {
+        data = {
             "kills": self.kills,
             "gold": self.gold,
             "towers": self.towers,
@@ -114,6 +129,9 @@ class TeamStats:
             "dragons": len(self.dragons),
             "dragonTypes": list(self.dragons),
         }
+        if self.void_grubs is not None:
+            data["voidGrubs"] = self.void_grubs
+        return data
 
 
 @dataclass
@@ -312,6 +330,12 @@ class Game:
         #: Or de cada equip un cop per minut de joc, per al gràfic d'or:
         #: ``[{"seconds": 60, "blue": 2650, "red": 2600}, ...]`` (vegeu :meth:`_record_gold`).
         self.gold_timeline: list[dict] = []
+        #: Plaques de les torres exteriors que ha tirat cada equip (``{"blue": 3, "red": 1}``).
+        #: Buit si no se sap: la font no les dona o el joc s'ha vist per primer cop després del minut 14.
+        self.plates: dict[str, int] = {}
+        #: Fins a quin temps de joc (segons) té cada equip el buff del baró o de l'Elder:
+        #: ``{"blue": {"baron": 1620}}``. Vegeu :meth:`_start_buff` i :meth:`current_stats`.
+        self.buffs: dict[str, dict[str, int]] = {}
 
     # ------------------------------------------------------------------ creació / persistència
 
@@ -344,6 +368,7 @@ class Game:
         title = f"{teams[BLUE].name} vs {teams[RED].name} {number}"
 
         game._catch_up(first_frame)
+        game._update_plates()
         game._record_gold()
         missed = game.drain_events()
         game.seq = 0
@@ -385,6 +410,8 @@ class Game:
         game.players = data.get("players")
         game.player_roles = dict(data.get("playerRoles") or {})
         game.gold_timeline = list(data.get("goldTimeline") or [])
+        game.plates = {side: int(n) for side, n in (data.get("plates") or {}).items()}
+        game.buffs = {side: {k: int(v) for k, v in (b or {}).items()} for side, b in (data.get("buffs") or {}).items()}
         return game
 
     def to_dict(self) -> dict:
@@ -409,6 +436,8 @@ class Game:
             "players": self.players,
             "playerRoles": self.player_roles,
             "goldTimeline": self.gold_timeline,
+            "plates": self.plates,
+            "buffs": self.buffs,
         }
 
     @property
@@ -560,6 +589,7 @@ class Game:
 
         if state == "finished":
             self.ended = True
+        self._update_plates()
         self._record_gold(force=self.ended)
 
     def _update_clock(self, now: datetime, clock: float | None = None) -> None:
@@ -568,8 +598,22 @@ class Game:
             return
         self.playing_seconds = max(0.0, (now - self.starting_time).total_seconds() - self.paused_seconds)
 
-    def _team_events(self, side: str, before: TeamStats, after: TeamStats) -> None:
+    def _team_events(self, side: str, before: TeamStats, after: TeamStats, catch_up: bool = False) -> None:
+        """Esdeveniments d'equip entre dos fotogrames.
+
+        ``catch_up`` (inici tardà, :meth:`_catch_up`): els objectius poden ser de fa estona, de
+        manera que el baró i l'Elder no activen el buff al resum.
+        """
         name = self.teams[side].name
+        new_grubs = (after.void_grubs or 0) - (before.void_grubs or 0)
+        if new_grubs > 0:
+            total = after.void_grubs or 0
+            text = f"{name} killed a Voidgrub." if new_grubs == 1 else f"{name} killed {new_grubs} Voidgrubs."
+            if total > new_grubs:
+                text = f"{text[:-1]} ({total} in total)."
+            self._emit("voidgrubs", text, side)
+        for _ in range(max(0, (after.heralds or 0) - (before.heralds or 0))):
+            self._emit("herald", f"{name} killed the Rift Herald!", side)
         for _ in range(max(0, after.towers - before.towers)):
             if not self.first_tower:
                 self.first_tower = True
@@ -579,10 +623,14 @@ class Game:
         for _ in range(max(0, after.inhibitors - before.inhibitors)):
             self._emit("inhibitor", f"{name} destroyed an inhibitor!", side)
         for _ in range(max(0, after.barons - before.barons)):
+            if not catch_up:
+                self._start_buff(side, "baron")
             self._emit("baron", f"{name} killed Baron Nashor!", side)
         for index in range(len(before.dragons), len(after.dragons)):
             dragon = after.dragons[index]
             if dragon == "elder":
+                if not catch_up:
+                    self._start_buff(side, "elder")
                 self._emit("elder", f"{name} killed the Elder Dragon!", side)
                 continue
             self._emit("dragon", f"{name} killed a {dragon} dragon.", side)
@@ -623,6 +671,31 @@ class Game:
             if new_deaths > 0:
                 participant.killing_spree = 0
                 participant.multikill = 0
+
+    # ------------------------------------------------------------------ objectius secundaris
+
+    def _start_buff(self, side: str, kind: str) -> None:
+        """El buff del baró o de l'Elder comença ara (abans d'emetre la notificació, que ja el porta).
+
+        GRID no diu quan s'acaba (es perd en morir): es compta la durada sencera del buff.
+        """
+        self.buffs.setdefault(side, {})[kind] = int(self.playing_seconds) + BUFF_DURATIONS_S[kind]
+
+    def active_buffs(self, side: str) -> dict[str, int]:
+        """Buffs actius d'un equip: tipus → temps de joc en què s'acaba."""
+        return {kind: until for kind, until in (self.buffs.get(side) or {}).items() if until > self.playing_seconds}
+
+    def _update_plates(self) -> None:
+        """Plaques de cada equip: els comptadors de les torres exteriors fins al minut 14.
+
+        Després del minut 14 ja no hi ha plaques i GRID continua comptant trams de vida de les
+        torres: el valor es queda congelat. Si el joc es veu per primera vegada més tard, no se sap.
+        """
+        frame = self.last_frame
+        teams = [frame.get(f"{side}Team") or {} for side in SIDES]
+        if any("turretPlates" not in team for team in teams) or self.playing_seconds > PLATES_END_S:
+            return
+        self.plates = {side: int(team["turretPlates"]) for side, team in zip(SIDES, teams)}
 
     # ------------------------------------------------------------------ gràfic d'or
 
@@ -676,7 +749,7 @@ class Game:
         if towers and first_tower_side is None:
             self.first_tower = True  # no se sap qui l'ha feta: cap torre no s'anuncia com la primera
         for side in sorted(SIDES, key=lambda side: side != first_tower_side):
-            self._team_events(side, TeamStats(), TeamStats.from_frame(frame[f"{side}Team"]))
+            self._team_events(side, TeamStats(), TeamStats.from_frame(frame[f"{side}Team"]), catch_up=True)
 
         participants = [(side, p) for side in SIDES for p in frame[f"{side}Team"].get("participants", [])]
         kills = sum(int(p.get("kills", 0)) for _, p in participants)
@@ -742,6 +815,10 @@ class Game:
         for side in SIDES:
             team_frame = self.last_frame.get(f"{side}Team")
             stats[side] = (TeamStats.from_frame(team_frame) if team_frame else TeamStats()).to_dict()
+            if side in self.plates:
+                stats[side]["plates"] = self.plates[side]
+            for kind, until in self.active_buffs(side).items():
+                stats[side][f"{kind}BuffUntil"] = until
         return stats
 
     def _emit(self, event_type: str, text: str, side: Optional[str] = None) -> None:

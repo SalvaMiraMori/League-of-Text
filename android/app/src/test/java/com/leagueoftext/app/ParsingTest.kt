@@ -254,4 +254,25 @@ class ParsingTest {
         assertEquals(listOf(GoldPoint(0, 2500, 2500), GoldPoint(60, 2700, 2600)), parsed)
         assertTrue(FirestoreParsers.goldTimeline(null).isEmpty())
     }
+
+    @Test
+    fun secondaryObjectivesAndBuffsAreParsed() {
+        val grid = FirestoreParsers.teamStats(
+            mapOf("kills" to 5L, "voidGrubs" to 3L, "plates" to 4L, "baronBuffUntil" to 1680L, "elderBuffUntil" to 2150L),
+        )
+        assertEquals(3, grid.voidGrubs)
+        assertEquals(4, grid.plates)
+        assertEquals(180, grid.baronBuffLeft(1500))
+        assertEquals(0, grid.baronBuffLeft(1680))
+        assertEquals(30, grid.elderBuffLeft(2120))
+        // Sense GRID (o plaques desconegudes): no es mostren les files ni hi ha buff.
+        val legacy = FirestoreParsers.teamStats(mapOf("kills" to 5L))
+        assertNull(legacy.voidGrubs)
+        assertNull(legacy.plates)
+        assertEquals(0, legacy.baronBuffLeft(0))
+        assertFalse(GameStats(legacy, legacy).hasPlates)
+        assertTrue(GameStats(grid, legacy).hasVoidGrubs)
+        assertEquals(EventType.VOIDGRUBS, EventType.from("voidgrubs", "GEN killed 2 Voidgrubs."))
+        assertEquals(EventType.HERALD, EventType.from("herald", "GEN killed the Rift Herald!"))
+    }
 }

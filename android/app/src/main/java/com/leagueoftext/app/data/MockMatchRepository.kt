@@ -285,6 +285,11 @@ private data class Counts(
     val inhibitors: Int = 0,
     val barons: Int = 0,
     val dragons: Int = 0,
+    val voidGrubs: Int = 0,
+    val plates: Int = 0,
+    /** Temps de joc en què s'acaben els buffs del baró i de l'Elder (0: cap). */
+    val baronUntil: Int = 0,
+    val elderUntil: Int = 0,
 ) {
     fun toStats(seconds: Int) = TeamStats(
         kills = kills,
@@ -293,6 +298,10 @@ private data class Counts(
         inhibitors = inhibitors,
         barons = barons,
         dragons = dragons,
+        voidGrubs = voidGrubs,
+        plates = plates,
+        baronBuffUntil = baronUntil,
+        elderBuffUntil = elderUntil,
     )
 }
 
@@ -320,6 +329,12 @@ private class MockTimeline(
     blueEdge: Double,
     /** Final de la partida (segons) i si guanya el blau; `null` si encara s'està jugant. */
     end: Pair<Int, Boolean>?,
+    /**
+     * Temps de joc en obrir l'app d'una partida en directe on, per provar els indicadors, el blau
+     * acaba de matar el baró i el vermell l'Elder (`null`: cap). Es repeteix cada 6 minuts (el
+     * temps de reaparició de tots dos), així que els buffs tornen a sortir si es deixa córrer.
+     */
+    buffsAt: Int? = null,
 ) {
     val events: List<MockEvent>
 
@@ -339,6 +354,11 @@ private class MockTimeline(
         var soulTaken = false
         var nextElder = Int.MAX_VALUE
         var nextBaron = 25 * 60
+        // Minut de la primera parella forçada: el baró (segon 30) i l'Elder (segon 35) ja han
+        // passat en obrir l'app, i com a molt fa un minut, perquè quedi gairebé tot el buff.
+        val firstBuffMinute = buffsAt?.let { (it - 35) / 60 }
+        fun forcedBuffs(minute: Int) =
+            firstBuffMinute != null && minute >= firstBuffMinute && (minute - firstBuffMinute) % 6 == 0
 
         fun name(blueSide: Boolean) = if (blueSide) blue.name else red.name
         fun side(blueSide: Boolean) = if (blueSide) EventSide.BLUE else EventSide.RED
@@ -371,9 +391,38 @@ private class MockTimeline(
                 }
             }
 
-            // Dracs i baró (del segon 25 al 45).
+            // Larves del Buit (minut 6, en dues lectures), plaques (fins al minut 14) i herald (15:24,
+            // després de les kills i abans dels dracs, perquè la cronologia quedi en ordre).
+            if (minute == 6) {
+                val blueSide = rnd.nextDouble() < pBlue
+                val first = 1 + rnd.nextInt(3)
+                update(blueSide) { it.copy(voidGrubs = first) }
+                emit(t0 + 30, "voidgrubs", if (first == 1) "${name(blueSide)} killed a Voidgrub." else "${name(blueSide)} killed $first Voidgrubs.", blueSide)
+                if (first < 3) {
+                    update(!blueSide) { it.copy(voidGrubs = 3 - first) }
+                    val rest = 3 - first
+                    emit(t0 + 50, "voidgrubs", if (rest == 1) "${name(!blueSide)} killed a Voidgrub." else "${name(!blueSide)} killed $rest Voidgrubs.", !blueSide)
+                }
+            }
+            if (minute in 5..13 && rnd.nextDouble() < 0.6) {
+                update(rnd.nextDouble() < pBlue) { it.copy(plates = (it.plates + 1 + rnd.nextInt(2)).coerceAtMost(15)) }
+            }
+            if (minute == 15) {
+                val blueSide = rnd.nextDouble() < pBlue
+                emit(t0 + 24, "herald", "${name(blueSide)} killed the Rift Herald!", blueSide)
+            }
+
+            // Dracs i baró (del segon 25 al 45). En un minut amb buffs forçats, el baró del blau
+            // i l'Elder del vermell substitueixen els objectius d'aquell minut.
             val objectiveTime = t0 + 25 + rnd.nextInt(20)
-            if (!soulTaken && t0 >= nextDragon) {
+            if (forcedBuffs(minute)) {
+                update(true) { it.copy(barons = it.barons + 1, baronUntil = t0 + 30 + 180) }
+                emit(t0 + 30, "baron", "${name(true)} killed Baron Nashor!", true)
+                update(false) { it.copy(elderUntil = t0 + 35 + 150) }
+                emit(t0 + 35, "elder", "${name(false)} killed the Elder Dragon!", false)
+                nextBaron = t0 + 6 * 60
+                nextElder = t0 + 6 * 60
+            } else if (!soulTaken && t0 >= nextDragon) {
                 val blueSide = rnd.nextDouble() < pBlue
                 val drake = drakes[dragonsTaken.coerceAtMost(2)]
                 dragonsTaken++
@@ -388,12 +437,13 @@ private class MockTimeline(
             } else if (t0 >= nextElder) {
                 val blueSide = rnd.nextDouble() < pBlue
                 nextElder = t0 + 6 * 60
+                update(blueSide) { it.copy(elderUntil = objectiveTime + 150) }
                 emit(objectiveTime, "elder", "${name(blueSide)} killed the Elder Dragon!", blueSide)
             }
             if (t0 >= nextBaron && rnd.nextDouble() < 0.35) {
                 val blueSide = rnd.nextDouble() < pBlue
                 nextBaron = t0 + 6 * 60
-                update(blueSide) { it.copy(barons = it.barons + 1) }
+                update(blueSide) { it.copy(barons = it.barons + 1, baronUntil = objectiveTime + 5 + 180) }
                 emit(objectiveTime + 5, "baron", "${name(blueSide)} killed Baron Nashor!", blueSide)
             }
 
@@ -518,7 +568,15 @@ private object MockData {
     }
 
     /** Especificació d'una partida: costats, guanyador (si s'ha acabat), durada o temps actual i avantatge del blau. */
-    private class Spec(val blue: Team, val red: Team, val winner: Team?, val seconds: Int, val blueEdge: Double)
+    private class Spec(
+        val blue: Team,
+        val red: Team,
+        val winner: Team?,
+        val seconds: Int,
+        val blueEdge: Double,
+        /** Partida en directe amb el blau amb el buff del baró i el vermell amb el de l'Elder (vegeu [MockTimeline]). */
+        val buffs: Boolean = false,
+    )
 
     private fun live(
         id: String,
@@ -548,6 +606,7 @@ private object MockData {
                     seed = (id + number).hashCode().toLong(),
                     blueEdge = spec.blueEdge,
                     end = spec.winner?.let { spec.seconds to (it == spec.blue) },
+                    buffsAt = spec.seconds.takeIf { spec.buffs && spec.winner == null },
                 ),
             )
         }
@@ -582,7 +641,8 @@ private object MockData {
                 Spec(G2, FNC, winner = G2, seconds = 28 * 60 + 5, blueEdge = 0.7),
                 Spec(FNC, G2, winner = FNC, seconds = 35 * 60 + 51, blueEdge = 0.5),
                 Spec(G2, FNC, winner = G2, seconds = 30 * 60 + 18, blueEdge = 0.55),
-                Spec(FNC, G2, winner = null, seconds = 27 * 60 + 10, blueEdge = -0.3),
+                // FNC (blau) acaba de fer el baró i G2 (vermell) l'Elder: es veuen els dos indicadors.
+                Spec(FNC, G2, winner = null, seconds = 27 * 60 + 10, blueEdge = -0.3, buffs = true),
             ),
         ),
         // Acaba de començar: primera partida als primers minuts.

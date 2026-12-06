@@ -25,6 +25,10 @@ object RiotColors {
     val BlueSide = Color(0xFF4A9EFF)
     val RedSide = Color(0xFFE84057)
     val Win = Color(0xFF0AC8B9)
+    /** Indicador del buff del baró (lila, com la Mà del Baró). */
+    val Baron = Color(0xFFA77BFF)
+    /** Indicador del buff de l'Elder. */
+    val Elder = Color(0xFF7FDDEB)
 }
 
 private val ColorScheme = darkColorScheme(

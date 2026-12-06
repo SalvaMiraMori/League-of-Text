@@ -2,7 +2,7 @@
 
 Idees de funcionalitats que es poden fer amb les dades que ja dona l'API de GRID (Open Access), tant per al seguiment en directe com per a les partides acabades. Les consultes i els valors reals de GRID són a [`GRID_API.md`](GRID_API.md).
 
-> **Estat (4/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors), la 3 (gràfic d'or) i la part de jugadors de la 9 (resum de la partida). La resta són propostes (afegides el 4/12/2026: la 14 i la 15, subscripció a equips i competicions, i la 16, cronologia visual).
+> **Estat (5/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors), la 3 (gràfic d'or), la 4 (objectius secundaris, 5/12/2026) i la part de jugadors de la 9 (resum de la partida). La resta són propostes (afegides el 4/12/2026: la 14 i la 15, subscripció a equips i competicions, i la 16, cronologia visual; el 5/12/2026, la [monetització](#monetització), que ha de ser sempre l'última tasca).
 
 ## Punt de partida
 
@@ -17,7 +17,7 @@ Llegenda d'esforç: **baix** (camp ja a la consulta, només desar-lo i mostrar-l
 | 1 | Draft en directe ✅ | `draftActions`, `titleVersion` | Baix |
 | 2 | Taula de jugadors ✅ | `players[]` (`GamePlayerStateLol`) | Baix |
 | 3 | Gràfic de diferència d'or ✅ | `totalMoneyEarned` de cada equip | Mitjà |
-| 4 | Objectius secundaris i «primers» | `objectives[]`, `completedFirst` | Baix |
+| 4 | Objectius secundaris i «primers» ✅ | `objectives[]`, `completedFirst` | Baix |
 | 5 | Ànima de drac | `dragonTypes` (ja desat) | Baix |
 | 6 | Valor del baró | `baronPowerPlays[].value` | Baix |
 | 7 | Mapa d'estructures | `structures[]` | Mitjà |
@@ -99,6 +99,27 @@ Per a cada jugador: `character.name`, kills/morts/assistències, `netWorth`, `in
 
 - Larves del Buit (`slayVoidGrub`), Herald (`slayRiftHerald`), plaques (`destroyTurretPlate…`) i crancs (`slayRiftScuttler…`): notificacions noves opcionals o un resum de la primera fase.
 - `completedFirst` diu qui ha fet la primera torre, el primer drac i el primer baró: fila de distintius al detall.
+
+**Implementat (5/12/2026):**
+
+| Objectiu | Notificació | Resum de l'equip |
+|---|---|---|
+| Larves del Buit | Sí, amb la quantitat | Fila «Larves» |
+| Primera torre | Sí (ja existia) | — |
+| Herald | Sí | — |
+| Plaques | — | Fila «Plaques» |
+| Crancs | — | — |
+| Baró | Sí (ja existia) | Indicador del buff mentre és actiu |
+| Elder | Sí (ja existia) | Indicador del buff mentre és actiu |
+
+- **Backend (`grid.py`):** el fotograma de cada equip porta `voidGrubs` (`slayVoidGrub`), `heralds` (`slayRiftHerald`) i `turretPlates` (suma de `destroyTurretPlateTop1`, `Mid1` i `Bot1`, `outer_turret_plates()`).
+- **Larves i herald (`Game._team_events`):** quan puja el comptador surt una notificació, tipus `voidgrubs` («GEN killed 2 Voidgrubs.»; si l'equip ja en tenia, «GEN killed a Voidgrub (3 in total).») o `herald` («GEN killed the Rift Herald!»). Si les larves cauen en dues lectures, surten dues notificacions. `TeamStats.void_grubs` es desa a les estadístiques com a `voidGrubs` (només si la font el dona: amb l'API de LoL Esports no hi és i l'app no mostra la fila).
+- **Plaques (`Game._update_plates`):** GRID compta 5 «plaques» a totes les torres, també les interiors, i continua comptant després del minut 14: són trams de vida, no plaques. Es fan servir només les de les torres exteriors i fins al minut 14 (`PLATES_END_S`); després el valor queda congelat (`Game.plates`, persistit). A les estadístiques, `plates`. Si el joc es veu per primer cop després del minut 14 (inici tardà, partits importats) no se saben i no es desen. La precisió és la de la lectura (uns 15 s).
+- **Buff del baró i de l'Elder (`Game._start_buff`):** en veure el baró o l'Elder es desa fins quan dura el buff (`Game.buffs`, 180 s i 150 s des de la lectura, `BUFF_DURATIONS_S`) **abans** d'emetre la notificació, de manera que la mateixa notificació ja el porta. Mentre és actiu, `current_stats()` afegeix `baronBuffUntil` o `elderBuffUntil` (temps de joc en què s'acaba) a les estadístiques de l'equip, tant a `Games/{id}.stats` com a cada notificació. GRID no diu quan es perd el buff per morts: es compta sencer. A l'inici tardà no s'activa (no se sap quan es va fer l'objectiu).
+- **App:** `TeamStats` llegeix `voidGrubs` i `plates` (nul·lables: la fila només surt si GRID els dona) i `baronBuffUntil` / `elderBuffUntil` (`baronBuffLeft()`, `elderBuffLeft()`). A `StatsBlock`, fila «Plaques» (icona de capes) sota les torres i «Larves» (icona d'insecte) sota els dracs. L'indicador del buff (`BuffBadge`) és una pastilla lila (baró) o cian (Elder) amb un rellotge i el temps que queda («2:15»), al costat del recompte de barons o de dracs de l'equip, cap al centre. Al detall de la partida es calcula amb el temps de joc actual (s'actualitza amb cada lectura) i no surt si la partida s'ha acabat; al detall de cada notificació, amb el temps de la notificació. Les notificacions de larves i herald tenen icona pròpia a la cronologia (`EventType.VOIDGRUBS`, `EventType.HERALD`).
+- **Dades de demostració:** larves al minut 6, plaques fins al minut 14 i herald al 15:24. A la quarta partida de FNC contra G2 (en directe), FNC acaba de matar el baró i G2 l'Elder, de manera que en obrir-la es veuen els dos indicadors (paràmetre `buffs` de `Spec`, que es repeteix cada 6 minuts).
+- **Tests:** `test_game.py` (notificacions de larves i herald, plaques congelades al minut 14, plaques desconegudes, buffs i persistència) i `ParsingTest.kt`.
+- **Pendent:** la fila de distintius dels «primers» (primer drac, primer baró) no s'ha fet.
 
 ### 5. Ànima de drac
 
@@ -232,6 +253,20 @@ Ara la pestanya «Cronologia» del detall és una llista: cada fila té el temps
 - **Notificacions antigues:** les de l'API de LoL Esports o del model antic no tenen `players`. Les ratlles i les icones surten igualment, però la bombolla només pot mostrar el text de la notificació.
 - **Sèries importades:** només tenen l'inici, el draft i el final, així que l'eix hi quedarà gairebé buit.
 
+## Monetització
+
+> **Sempre l'última tasca del full de ruta.** Les propostes noves s'afegeixen abans d'aquesta secció, i no té número perquè no quedi enmig.
+
+| Funcionalitat | Dades | Esforç |
+|---|---|---|
+| Anuncis (AdMob) i subscripció mensual «Sense anuncis» (0,99 €) | — (app i backend) | Alt |
+
+- **Anuncis:** bàner a les llistes de partits, mai a pantalla completa ni sobre el detall en directe. Consentiment GDPR (UMP SDK).
+- **Subscripció:** Google Play Billing, verificada al backend (Lambda + Play Developer API + notificacions en temps real) i desada a `Users/{uid}.adFree`, que l'app no pot escriure.
+- **Bloquejada fins tenir la llicència comercial de GRID** (Open Access és no comercial) i el producte registrat al Developer Portal de Riot. Sense apostes de cap mena.
+
+Disseny complet a [`MODEL_DE_NEGOCI.md`](MODEL_DE_NEGOCI.md).
+
 ## Limitacions d'Open Access
 
 - **Sense esdeveniments amb hora exacta:** no hi ha Series Events. El moment de cada kill o drac només es coneix amb la precisió de la lectura (uns 15 s) i amb 5 min de retard.
@@ -247,3 +282,5 @@ Totes tres són visibles i aprofiten dades que ja arriben:
 1. **Draft i taula de jugadors (1, 2, 9):** ✅ fet (`Games/{id}.draft` i `Games/{id}.players`). Queda l'MVP de la 9.
 2. **Gràfic d'or (3):** ✅ fet (`Games/{id}.goldTimeline`).
 3. **Estadístiques de Worlds 2026 (10):** script per lots sobre les 46 sèries.
+
+En últim lloc, sempre: **monetització** (anuncis i subscripció sense anuncis), quan hi hagi llicència comercial de GRID.

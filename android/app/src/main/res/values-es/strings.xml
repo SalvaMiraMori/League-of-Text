@@ -56,6 +56,10 @@
     <string name="stat_dragons">Dragones</string>
     <string name="stat_barons">Barones</string>
     <string name="stat_inhibitors">Inhibidores</string>
+    <string name="stat_plates">Placas</string>
+    <string name="stat_voidgrubs">Larvas</string>
+    <string name="buff_baron_left">Barón activo: quedan %1$s</string>
+    <string name="buff_elder_left">Elder activo: quedan %1$s</string>
     <string name="players_title">Jugadores</string>
     <string name="draft_players_title">Draft y jugadores</string>
     <string name="player_items">Objetos</string>
