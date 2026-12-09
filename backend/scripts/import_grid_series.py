@@ -189,6 +189,12 @@ def main(argv: list[str] | None = None) -> int:
     for item in imported:
         backfill.save_completed_match(item)
     print(f"\n{len(imported)} partits importats a Firestore")
+    # Classificació i estadístiques de les competicions dels partits importats (pestanya Competicions).
+    competition_ids = sorted({item.event["competition"]["id"] for item in imported if item.event.get("competition", {}).get("id")})
+    for competition_id in competition_ids:
+        store.refresh_competition(competition_id)
+    if competition_ids:
+        print(f"Competicions actualitzades: {', '.join(competition_ids)}")
     if args.delete_duplicates:
         for old_id, _ in duplicates:
             store.delete_match(old_id)

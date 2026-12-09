@@ -6,6 +6,11 @@ de les lligues seguides que encara no ha començat:
 * el desa (o l'actualitza, si han canviat l'hora o els equips) amb ``state = scheduled``;
 * programa la regla ``MatchIsLiveScheduler-<id>`` una hora abans de l'inici, o crida
   directament ``MatchIsLiveScheduler`` si el partit és imminent.
+
+Abans, busca les **properes competicions** de les lligues seguides (tornejos de GRID que encara no
+s'han acabat i comencen en els pròxims ``COMPETITION_HORIZON_DAYS`` dies, per defecte 180) i les
+desa a ``Competitions/{id}``, encara que no tinguin cap partit: així l'app les mostra com a
+«pròximes» des que GRID les anuncia. Vegeu :func:`grid.upcoming_competitions`.
 """
 from __future__ import annotations
 
@@ -23,12 +28,39 @@ def _event_id(event: dict) -> str:
     return str((event.get("match") or {}).get("id") or event["id"])
 
 
+def sync_upcoming_competitions(changed_competitions: set[str]) -> dict[str, int]:
+    """Desa les properes competicions. Les que ja tenen partits s'afegeixen a ``changed_competitions``
+    perquè es recalculin al final amb les dades noves del torneig. Retorna quantes n'hi ha de cada
+    resultat de :func:`store.save_upcoming_competition`."""
+    counts = {store.COMPETITION_CREATED: 0, store.COMPETITION_UPDATED: 0, store.COMPETITION_UNCHANGED: 0,
+              store.COMPETITION_NEEDS_REFRESH: 0}
+    try:
+        upcoming = datasource.api().upcoming_competitions(now=utcnow())
+    except Exception:  # noqa: BLE001 - el calendari de partits ha de continuar igualment
+        log.exception("No s'han pogut llegir les properes competicions")
+        return counts
+    for info in upcoming:
+        competition_id = info["competition"]["id"]
+        try:
+            result = store.save_upcoming_competition(info)
+        except Exception:  # noqa: BLE001
+            log.exception("No s'ha pogut desar la propera competició %s", competition_id)
+            continue
+        counts[result] += 1
+        if result == store.COMPETITION_NEEDS_REFRESH:
+            changed_competitions.add(competition_id)
+    log.info("Properes competicions: %d trobades, %s", len(upcoming), counts)
+    return counts
+
+
 def lambda_handler(event, context):
     scheduler = Scheduler.from_context(context)
     leagues = set(config.leagues())
     horizon = utcnow() + timedelta(days=config.schedule_horizon_days())
     watch_before = timedelta(minutes=config.watch_before_minutes())
     scheduled, updated, skipped = 0, 0, 0
+    changed_competitions: set[str] = set()
+    competitions_found = sync_upcoming_competitions(changed_competitions)
 
     for api_event in datasource.api().iter_schedule_events("newer"):
         if api_event.get("type", "match") != "match":
@@ -48,12 +80,14 @@ def lambda_handler(event, context):
             continue
 
         new_doc = store.match_document_from_event(api_event)
-        changed = existing is None or any(existing.get(k) != new_doc[k] for k in ("startTime", "teams", "bestOf"))
+        changed = existing is None or any(existing.get(k) != new_doc[k] for k in ("startTime", "teams", "bestOf", "competitionId"))
         if not changed:
             skipped += 1
             continue
 
         store.upsert_scheduled_match(api_event)
+        if new_doc.get("competitionId"):
+            changed_competitions.add(new_doc["competitionId"])
         payload = {"matchId": match_id, "startTime": api_event["startTime"]}
         watch_at = start - watch_before
         if is_soon(watch_at):
@@ -68,5 +102,17 @@ def lambda_handler(event, context):
         else:
             updated += 1
 
+    # Les competicions noves surten a l'app (com a «pròximes») abans que comenci el primer partit.
+    for competition_id in sorted(changed_competitions):
+        try:
+            store.refresh_competition(competition_id)
+        except Exception:  # noqa: BLE001
+            log.exception("No s'ha pogut actualitzar la competició %s", competition_id)
     log.info("Partits nous: %d, actualitzats: %d, sense canvis: %d", scheduled, updated, skipped)
-    return {"scheduled": scheduled, "updated": updated, "skipped": skipped}
+    return {
+        "scheduled": scheduled,
+        "updated": updated,
+        "skipped": skipped,
+        "competitionsCreated": competitions_found[store.COMPETITION_CREATED],
+        "competitionsUpdated": competitions_found[store.COMPETITION_UPDATED] + competitions_found[store.COMPETITION_NEEDS_REFRESH],
+    }

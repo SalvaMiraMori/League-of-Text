@@ -1,6 +1,6 @@
 """Client de l'API oficial de GRID (Riot Games Open Access).
 
-* Central Data (``/central-data/graphql``): calendari, equips i tornejos.
+* Central Data (``/central-data/graphql``): calendari, equips i tornejos (properes competicions).
 * Series State (``/live-data-feed/series-state/graphql``): estat d'una sèrie, en directe o final.
 
 Totes dues són GraphQL i necessiten la capçalera ``x-api-key`` (variable ``GRID_API_KEY``).
@@ -30,7 +30,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from . import champions, config
+from . import champions, competitions, config
 from .positions import is_quest_reward, role_from_items
 from .lolesports import format_timestamp, format_window_time, next_window_start, parse_timestamp  # noqa: F401
 
@@ -102,6 +102,31 @@ query Series($id: ID!) {
   series(id: $id) { %s }
 }
 """ % SERIES_FIELDS
+
+#: Tornejos pel nom (el filtre no distingeix majúscules). Una consulta per lliga seguida.
+TOURNAMENTS_QUERY = """
+query Tournaments($name: String!, $after: String) {
+  tournaments(first: %d, after: $after, filter: { name: { contains: $name } }, orderDirection: ASC) {
+    pageInfo { hasNextPage endCursor }
+    edges {
+      node {
+        id
+        name
+        nameShortened
+        startDate
+        endDate
+        logoUrl
+        titles { id }
+        parent { id name }
+        children { id }
+      }
+    }
+  }
+}
+""" % PAGE_SIZE
+
+#: Pàgines de tornejos per lliga com a molt (50 per pàgina). Central Data permet 20 peticions/minut.
+TOURNAMENT_PAGES = 4
 
 SERIES_STATE_QUERY = """
 query SeriesState($id: ID!) {
@@ -299,12 +324,18 @@ def series_to_event(series: dict, state: str, leagues: tuple[str, ...] | None = 
                 "image": info.get("logoUrl") or "",
             }
         )
+    start_time = format_timestamp(parse_timestamp(series["startTimeScheduled"]))
+    block_name = tournament.get("nameShortened") or ""
+    tournament_name = tournament.get("name") or ((tournament.get("parent") or {}).get("name") or "")
     return {
         "id": series_id,
         "type": "match",
         "state": state,
-        "startTime": format_timestamp(parse_timestamp(series["startTimeScheduled"])),
-        "blockName": tournament.get("nameShortened") or "",
+        "startTime": start_time,
+        "blockName": block_name,
+        # Competició (edició del torneig) i fase: vegeu competitions.py.
+        "competition": competitions.competition_for(league, start_time, tournament_name),
+        "phase": competitions.phase_for(block_name, str(tournament.get("id", ""))),
         "league": {"id": str(tournament.get("id", "")), "name": league, "slug": league_slug(league), "image": ""},
         "match": {
             "id": series_id,
@@ -340,6 +371,116 @@ def iter_schedule_events(direction: str = "newer", now: datetime | None = None) 
     for series in iter_series(now - timedelta(days=1), end):
         started = parse_timestamp(series["startTimeScheduled"]) <= now
         yield series_to_event(series, "inProgress" if started else "unstarted")
+
+
+# --------------------------------------------------------------------------- properes competicions
+
+
+def tournament_timestamp(value: str | None, end: bool = False) -> str:
+    """Data d'un torneig (``2026-10-15`` o amb hora) en el format dels partits (``…T00:00:00Z``).
+
+    Si només hi ha el dia, l'inici és a les 00:00 i el final a les 23:59:59 (UTC).
+    """
+    value = (value or "").strip()
+    if not value:
+        return ""
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return f"{value}T23:59:59Z" if end else f"{value}T00:00:00Z"
+    try:
+        return format_timestamp(parse_timestamp(value))
+    except ValueError:
+        log.warning("Data de torneig de GRID no vàlida: %s", value)
+        return ""
+
+
+def iter_tournaments(name: str) -> Iterator[dict]:
+    """Tornejos de Central Data (en brut) que contenen ``name`` al nom."""
+    after = None
+    for _ in range(TOURNAMENT_PAGES):
+        data = graphql(CENTRAL_DATA_URL, TOURNAMENTS_QUERY, {"name": name, "after": after})["tournaments"]
+        for edge in data["edges"]:
+            yield edge["node"]
+        if not data["pageInfo"]["hasNextPage"]:
+            return
+        after = data["pageInfo"]["endCursor"]
+    log.warning("S'ha arribat al límit de %d pàgines de tornejos de GRID per a %s", TOURNAMENT_PAGES, name)
+
+
+def upcoming_competitions(now: datetime | None = None, leagues: tuple[str, ...] | None = None) -> list[dict]:
+    """Competicions de les lligues seguides que encara no s'han acabat i comencen abans de
+    ``config.competition_horizon_days()``, encara que GRID no en tingui cap sèrie.
+
+    GRID organitza cada edició en un arbre de tornejos (``Worlds - 2026`` → ``Worlds - 2026 (Swiss)``
+    → ``Worlds - 2026 (Swiss: Swiss)``). Tots els nivells donen la mateixa competició
+    (:func:`competitions.competition_for` treu el parèntesi) i els tornejos sense fills són les fases,
+    amb el mateix id que porten després els partits (``Matches/{id}.phase.id``). Retorna::
+
+        [{"competition": {"id", "name"}, "league": {"name", "slug", "image"},
+          "tournament": {"id", "logoUrl", "startTime", "endTime", "phases": [{"id", "name", "startTime", "endTime"}]}}]
+    """
+    now = now or datetime.now(timezone.utc)
+    horizon = now + timedelta(days=config.competition_horizon_days())
+    title_id = lol_title_id()
+    groups: dict[str, dict] = {}
+    for league in leagues or config.leagues():
+        try:
+            tournaments = list(iter_tournaments(league))
+        except GridError as error:
+            # Una lliga que falla (p. ex. límit de peticions) no ha d'aturar les altres.
+            log.warning("No s'han pogut llegir els tornejos de %s: %s", league, error)
+            continue
+        for tournament in tournaments:
+            titles = {str(t.get("id")) for t in tournament.get("titles") or [] if t.get("id")}
+            if titles and title_id not in titles:
+                continue
+            # «contains» també troba noms com «Road to MSI»: el nom ha de començar per la lliga.
+            if league_for(tournament, (league,)) is None:
+                continue
+            start = tournament_timestamp(tournament.get("startDate"))
+            competition = competitions.competition_for(league, start, tournament.get("name") or "")
+            if not competition["id"]:
+                continue
+            entry = groups.setdefault(competition["id"], {"competition": competition, "league": league, "tournaments": {}})
+            entry["tournaments"][str(tournament["id"])] = tournament
+
+    found = []
+    for entry in groups.values():
+        tournaments = list(entry["tournaments"].values())
+        starts = [s for s in (tournament_timestamp(t.get("startDate")) for t in tournaments) if s]
+        ends = [e for e in (tournament_timestamp(t.get("endDate"), end=True) for t in tournaments) if e]
+        if not starts:
+            continue  # sense dates no se sap si és propera
+        start, end = min(starts), max(ends) if ends else max(starts)
+        if parse_timestamp(end) < now or parse_timestamp(start) > horizon:
+            continue
+        root = next((t for t in tournaments if not t.get("parent")), None) or min(tournaments, key=lambda t: len(t.get("name") or ""))
+        phases = [
+            {
+                "id": str(t["id"]),
+                "name": t.get("nameShortened") or t.get("name") or "",
+                "startTime": tournament_timestamp(t.get("startDate")),
+                "endTime": tournament_timestamp(t.get("endDate"), end=True),
+            }
+            for t in tournaments
+            if not t.get("children")
+        ]
+        phases.sort(key=lambda p: (p["startTime"] or start, p["name"]))
+        league = entry["league"]
+        found.append(
+            {
+                "competition": entry["competition"],
+                "league": {"name": league, "slug": league_slug(league), "image": root.get("logoUrl") or ""},
+                "tournament": {
+                    "id": str(root["id"]),
+                    "logoUrl": root.get("logoUrl") or "",
+                    "startTime": start,
+                    "endTime": end,
+                    "phases": phases,
+                },
+            }
+        )
+    found.sort(key=lambda c: (c["tournament"]["startTime"], c["competition"]["id"]))
+    return found
 
 
 # --------------------------------------------------------------------------- estat de la sèrie
@@ -456,11 +597,28 @@ def baron_power_plays(team: dict) -> list[int]:
     return [int(entry.get("value") or 0) for entry in entries]
 
 
+#: Objectius de GRID amb ``completedFirst`` que interessen per a les estadístiques del torneig:
+#: ``slayDragon`` compta tots els dracs (també l'Elder), de manera que el primer és el primer drac.
+FIRST_OBJECTIVES = {"destroyTower": "firstTower", "slayDragon": "firstDragon", "slayBaron": "firstBaron"}
+
+
+def team_firsts(team: dict) -> list[str]:
+    """«Primers» que ha fet l'equip: ``firstBlood`` (``firstKill`` d'algun jugador), ``firstTower``,
+    ``firstDragon`` i ``firstBaron`` (``completedFirst`` de l'objectiu)."""
+    firsts = [
+        FIRST_OBJECTIVES[o["type"]]
+        for o in team.get("objectives") or []
+        if o.get("type") in FIRST_OBJECTIVES and o.get("completedFirst") and int(o.get("completionCount") or 0) > 0
+    ]
+    if any(p.get("firstKill") for p in team.get("players") or []):
+        firsts.insert(0, "firstBlood")
+    return firsts
+
+
 def _team_frame(team: dict, previous: dict | None, offset: int) -> dict:
     objectives = _objective_counts(team)
-    first_tower = any(
-        o.get("type") == "destroyTower" and o.get("completedFirst") for o in team.get("objectives") or []
-    )
+    firsts = team_firsts(team)
+    first_tower = "firstTower" in firsts
     participants = []
     for index, player in enumerate(_ordered_players(team), start=1 + offset):
         participants.append(
@@ -483,6 +641,7 @@ def _team_frame(team: dict, previous: dict | None, offset: int) -> dict:
         "totalKills": int(team.get("kills", 0)),
         "towers": objectives.get("destroyTower", 0),
         "firstTower": first_tower,
+        "firsts": firsts,
         "inhibitors": objectives.get("destroyFortifier", 0),
         "barons": objectives.get("slayBaron", 0),
         # Objectius secundaris (no són a livestats): vegeu Game._team_events i Game._update_plates.

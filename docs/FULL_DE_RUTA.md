@@ -2,7 +2,7 @@
 
 Idees de funcionalitats que es poden fer amb les dades que ja dona l'API de GRID (Open Access), tant per al seguiment en directe com per a les partides acabades. Les consultes i els valors reals de GRID són a [`GRID_API.md`](GRID_API.md).
 
-> **Estat (9/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors), la 3 (gràfic d'or), la 4 (objectius secundaris, 5/12/2026), la 5 (ànima de drac, 9/12/2026), la 6 (valor del baró, 9/12/2026) i la part de jugadors de la 9 (resum de la partida). La resta són propostes (afegides el 4/12/2026: la 14 i la 15, subscripció a equips i competicions, i la 16, cronologia visual; el 5/12/2026, la [monetització](#monetització), que ha de ser sempre l'última tasca; el 9/12/2026, la 17 i la 18, widgets de pròxims partits i de partits en directe, i la 7 ampliada amb els objectius neutrals i la posició dels jugadors). La 7 (mapa) està investigada i implementada (9/12/2026): backend, partits importats i targeta «Mapa» a l'app; queden el buff del baró amb «Hand of Baron» i la comprovació en directe.
+> **Estat (9/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors), la 3 (gràfic d'or), la 4 (objectius secundaris, 5/12/2026), la 5 (ànima de drac, 9/12/2026), la 6 (valor del baró, 9/12/2026), la 8 (preferències de notificació, 9/12/2026), la 9 (resum de la partida, donada per feta el 9/12/2026), la 10 i la 11 (estadístiques, classificació i quadre, pestanya Competicions, 9/12/2026) i la 14 i la 15 (seguir equips i competicions, 9/12/2026). La resta són propostes (afegides el 4/12/2026: la 14 i la 15, subscripció a equips i competicions, i la 16, cronologia visual; el 5/12/2026, la [monetització](#monetització), que ha de ser sempre l'última tasca; el 9/12/2026, la 17 i la 18, widgets de pròxims partits i de partits en directe, i la 7 ampliada amb els objectius neutrals i la posició dels jugadors). La 7 (mapa) està investigada i implementada (9/12/2026): backend, partits importats i targeta «Mapa» a l'app; queden el buff del baró amb «Hand of Baron» i la comprovació en directe.
 
 ## Punt de partida
 
@@ -21,7 +21,7 @@ Llegenda d'esforç: **baix** (camp ja a la consulta, només desar-lo i mostrar-l
 | 5 | Ànima de drac ✅ | `dragonTypes` (ja desat) | Baix |
 | 6 | Valor del baró ✅ | `baronPowerPlays[].value` | Baix |
 | 7 | Mapa: estructures, objectius neutrals i jugadors ✅ | `structures[]`, `nonPlayerCharacters[]`, `position` dels jugadors | Alt |
-| 8 | Preferències de notificació | — (app) | Mitjà |
+| 8 | Preferències de notificació ✅ | — (app) | Mitjà |
 
 ### 1. Draft en directe
 
@@ -192,7 +192,7 @@ Open Access omple tots els camps de l'esquema que no s'havien demanat mai:
 - **Estructures:** icones de Riot del minimapa que ja fa servir l'app (`tower.png`, `inhibitor.png`, `nexus.png`), del color del propietari; destruïdes, apagades. Inhibidor destruït amb el compte enrere de reaparició.
 - **Monstres:** icona del baró / herald / Atakhan al fossat de dalt, del drac (amb l'element del pròxim) o l'Elder al de baix, larves i crancs. Viu: encès; mort: en gris amb «2:40».
 - **Jugadors:** icona del campió amb vora del color de l'equip. Morts, en gris al lloc on han mort amb el temps de reaparició.
-- **On va:** targeta plegable «Mapa» al resum de la partida, sota les estadístiques. En una partida acabada, l'estat final sense jugadors. Al detall de cada notificació, el mapa en aquell moment.
+- **On va:** targeta plegable «Mapa» al resum de la partida, sota les estadístiques. En una partida acabada no surt al resum (canviat el 9/12/2026; abans hi sortia l'estat final sense jugadors). Al detall de cada notificació, el mapa en aquell moment.
 - **Moviment:** les posicions arriben cada 10-15 s; els jugadors s'animen d'una posició a la següent (`animateOffsetAsState`) perquè no «saltin». No és el moviment real, i va 5 minuts per darrere.
 
 #### Dades al backend
@@ -248,13 +248,38 @@ Els tres primers passos de l'ordre d'implementació, a la branca `mapa` (feta a 
 
 Amb tots els tipus nous, l'usuari hauria de poder triar al Perfil quins avisos vol (només resultats, objectius grossos, tot…). És feina de l'app, però sense això les notificacions noves farien massa soroll.
 
+**Implementat (9/12/2026):**
+
+- **Només a l'app, sense canvis al backend:** `messaging.py` ja envia cada avís com a missatge de **dades** amb el camp `type` (`match` per als avisos del partit i el tipus de `GameEvent` per a la resta), i els missatges de dades sempre passen per `LiveEventMessagingService.onMessageReceived`, també amb l'app tancada. Allà, després de l'interruptor general, `shouldNotify(type, categories)` descarta els que l'usuari no vol. El backend continua enviant-ho tot al *topic* del partit. Filtrar al servidor (un *topic* per grup) estalviaria missatges, però multiplicaria les subscripcions per 9 i, amb els punts 14 i 15, les condicions de FCM passarien del límit de 5 *topics*.
+- **Grups (`NotificationCategory`, `NotificationPreferences.kt`):**
+
+  | Grup | Tipus de `type` |
+  |---|---|
+  | Resultats | `match` (inici de la sèrie, marcador i guanyador), `game_start`, `game_end` |
+  | Draft | `draft` |
+  | Primera sang i multikills | `first_blood`, `multikill` |
+  | Totes les kills | `kill` |
+  | Baró i Drac Ancestral | `baron`, `baron_power_play`, `elder` |
+  | Dracs i ànima | `dragon`, `soul_point`, `soul` |
+  | Torres i inhibidors | `first_tower`, `tower`, `inhibitor` |
+  | Larves i Herald | `voidgrubs`, `herald` |
+  | Pauses | `pause`, `unpause` |
+
+- **Nivells (`NotificationLevel`):** **Només resultats** (Resultats), **Moments clau** (Resultats, Draft, Primera sang i multikills, Baró i Elder, Dracs i ànima: sense les kills normals, les torres, les larves ni les pauses, que són la major part del soroll) i **Tot** (per defecte, com abans). Si l'usuari toca els grups un per un i la combinació no és cap nivell, és **Personalitzat**.
+- **Tipus desconeguts:** un `type` que l'app no coneix (un tipus nou d'un backend més nou, o un missatge sense `type`) només es mostra amb tots els grups activats. Qui ha triat «Només resultats» no rep avisos nous sense haver-ho demanat.
+- **Desat (`SettingsRepository`):** al dispositiu, com la resta de preferències. Es desa el nivell (`notification_level`) i, només si és personalitzat, la llista de grups (`notification_categories`). Així, si en una versió nova s'afegeix un grup, els nivells predefinits l'inclouen sols. No es desa a Firestore: les preferències són del dispositiu (un mòbil i una tauleta poden tenir nivells diferents).
+- **App (Perfil):** sota l'interruptor «Notificacions», mentre està activat, una fila «Quins avisos» amb el nivell actual en daurat i una fletxa. En tocar-la s'obre un full inferior (`NotificationTypesSheet`, `ModalBottomSheet`) amb els tres nivells (botons d'opció amb una descripció de què inclou cadascun) i, a sota, «Personalitza» amb un interruptor per grup, amb la mateixa icona que a la cronologia (la de Riot quan n'hi ha: nexe, kills, baró, drac, torre i larva) i un exemple del que inclou. Si la combinació és personalitzada, al costat de «Personalitza» surt la pastilla «Personalitzat».
+- **Només afecta les notificacions push:** la cronologia del detall del partit continua mostrant tots els esdeveniments.
+- **Tests:** `NotificationPreferencesTest.kt` (cada tipus del backend és en un sol grup, els nivells, els tipus desconeguts i el nivell que correspon a cada combinació).
+- **Amb els punts 14 i 15:** els grups serviran igual per als avisos d'equips i lligues. La proposta de seguir una lliga «només amb resultats» es pot fer amb un nivell per subscripció en lloc d'un de global.
+
 ## Partides acabades
 
 | # | Funcionalitat | Dades de GRID | Esforç |
 |---|---|---|---|
-| 9 | Resum de la partida i MVP | `players[]` final, `draftActions` | Baix |
-| 10 | Estadístiques del torneig | Series State de totes les sèries | Alt |
-| 11 | Classificació i quadre | Jerarquia de tornejos + resultats | Mitjà |
+| 9 | Resum de la partida i MVP ✅ | `players[]` final, `draftActions` | Baix |
+| 10 | Estadístiques del torneig ✅ | Series State de totes les sèries | Alt |
+| 11 | Classificació i quadre ✅ | Jerarquia de tornejos + resultats | Mitjà |
 | 12 | Pàgines d'equip i cara a cara | `logoUrl`, `colorPrimary`, historial | Mitjà |
 | 13 | Avís de qualitat de dades | `valid`, `productServiceLevels` | Baix |
 
@@ -264,6 +289,8 @@ Amb tots els tipus nous, l'usuari hauria de poder triar al Perfil quins avisos v
 - MVP propi, p. ex. combinant KDA, participació en kills i percentatge del dany de l'equip.
 - Draft de cada partida de la sèrie i costat triat per cada equip.
 
+**Donat per fet (9/12/2026):** la taula de jugadors final (punt 2) i el draft de cada partida (punt 1, a la secció «Draft i jugadors» de cada partida, amb el costat de cada equip) ja cobreixen el resum. L'MVP propi no s'ha fet i queda fora d'aquest punt.
+
 ### 10. Estadístiques del torneig
 
 Les 46 sèries de Worlds 2026 ja són completes a Series State. Es poden agregar amb un script per lots com [`import_grid_series.py`](../backend/scripts/import_grid_series.py).
@@ -272,9 +299,37 @@ Les 46 sèries de Worlds 2026 ja són completes a Series State. Es poden agregar
 - **Per jugador:** KDA mitjà, campions jugats, participació en kills.
 - **Per campió:** percentatge de picks, bans i victòries.
 
+**Implementat (9/12/2026), juntament amb la 11, a la pestanya Competicions:**
+
+- **Competició i fase de cada partit:** `competitions.competition_for()` treu la competició del nom del torneig de GRID (`"Worlds - 2026 (Swiss: Swiss)"` → «Worlds 2026», id `worlds-2026`); sense torneig (API de LoL Esports, partits antics), la lliga i l'any. La fase és el `nameShortened` del torneig (id: el del torneig de GRID). `series_to_event` les posa a l'esdeveniment i `store.match_document_from_event` les desa a cada partit (`competition{id, name}`, `competitionId`, `phase{id, name}`), amb els ids dels equips (`teamIds`).
+- **«Primers» de cada partida:** `grid.team_firsts()` llegeix `completedFirst` de `destroyTower`, `slayDragon` (compta tots els dracs, de manera que és el primer drac) i `slayBaron`, i `firstKill` dels jugadors. El fotograma de cada equip porta `firsts` i `Game.firsts()` en fa `{"firstBlood": "red", "firstTower": "blue"…}`, que es desa a `Games/{id}.firsts`. Comprovat amb la final de Worlds (primera sang de Knight al primer joc, primera torre i primer drac de BLG).
+- **Agregació (`competitions.py`, funcions pures):** a partir dels partits i dels jocs, `build_competition()` dona el document `Competitions/{id}` i un document per equip a `Competitions/{id}/Teams/{teamId}`:
+  - **Per equip:** partits i partides jugats i guanyats, % de victòries, victòries amb el costat blau i amb el vermell, durada mitjana, kills i morts per partida, or per minut, torres, dracs i barons per partida, i primera sang, primera torre, primer drac i primer baró (`{count, games, rate}`, sobre les partides que tenen `firsts`).
+  - **Per jugador** (dins del document de l'equip): partides, victòries, K/M/A totals, KDA, participació en kills mitjana, CS i or per minut, visió per partida, posició més habitual i els campions jugats amb partides i victòries.
+- **Quan es calcula:** `store.refresh_competition()` llegeix tots els partits de la competició i, dels que han començat, els jocs (només els camps necessaris, `select`), i ho desa en lots; esborra els equips que ja no hi són. Es crida des d'`UpdateMatchState` (en començar el partit, a cada partida acabada i en acabar el partit; el `Timeout` passa a 120 s), des de `GetScheduledMatches` per a les competicions amb partits nous o canviats (així surten com a «pròximes»), i des d'`import_grid_series.py --apply`. Un error aquí només es registra: no atura el seguiment del partit.
+- **`scripts/update_competitions.py`:** afegeix `competition`, `competitionId`, `phase` i `teamIds` als partits que no en tenen i recalcula totes les competicions (o una amb `--competition`). Simulació per defecte, `--apply` per escriure.
+- **App:** pestanya **Equips** de la competició (abans «Estadístiques», amb un rànquing per xips; canviat el 9/12/2026): una taula (`TeamsTable`; el resum de partides jugades, durada mitjana i victòries del costat blau que hi havia a sobre es va treure el mateix dia) amb tots els equips de la competició (també els que encara no han jugat, `teamRows`), per ordre alfabètic per defecte. Columnes: V-D, % de victòries, or/min, kills, morts, durada, torres, dracs, barons, primera sang, primera torre i primer drac (aquests tres, si GRID els ha donat) i **% de barons** (`TeamMetric`). El % de barons (`baronShare` del backend: `{count, total, rate}`) és la part dels barons de les partides de l'equip que ha fet ell (2 de 3 → 67%); substitueix la columna de primer baró (canviat el 9/12/2026), que es continua calculant i surt a la pàgina de l'equip. Sense cap baró a les seves partides, «–». Tocant una capçalera s'ordena per aquella columna (del millor al pitjor segons `higherIsBetter`; un altre toc, al revés) i «Equip» torna a l'ordre alfabètic (`TeamSort`); els equips sense partides van al final. La columna de l'equip és fixa i les estadístiques es desplacen en horitzontal juntes; la columna triada es ressalta i porta una fletxa amb el sentit de l'ordre al costat del nom. Totes les capçaleres van en una sola línia: cada columna fa com a mínim 68 dp i, si el nom no hi cap, s'eixampla fins al que ocupa el nom en negreta més la fletxa (`columnWidths`, amb `rememberTextMeasurer`); sense fletxa, el nom va centrat a la columna, i a la columna activa el nom i la fletxa es centren junts. Els «primers» es diuen sencers («Primera sang», «First blood»…), sense abreujar. Amb els resultats amagats, la taula només mostra els equips. Tocant un equip s'obre la seva pàgina amb una graella d'estadístiques i una targeta per jugador (posició, partides, KDA, K/M/A mitjans, participació, CS/min, or/min, visió i els campions amb el balanç). Amb «Amaga els resultats», s'amaga fins que es revela.
+- **Tests:** `test_competitions.py` (identificació, classificació, quadre, fase actual, estadístiques, `team_firsts`, *topics*) i `CompetitionsTest.kt` (lectura dels documents, rànquing, noms dels *topics*).
+- **Pendent:** estadístiques per campió (picks, bans i victòries; els bans ja són al draft de cada joc) i l'MVP.
+
 ### 11. Classificació i quadre d'eliminatòries
 
 Central Data dona la jerarquia del torneig (Play-Ins, Swiss, Knockouts). Amb els resultats es pot calcular la classificació de la fase suïssa (3-0, 2-1…) i dibuixar el quadre de les eliminatòries.
+
+**Implementat (9/12/2026):**
+
+- **Fases (`competitions.build_phases`):** una per `phase.id`, per ordre cronològic, amb l'estat (`upcoming`, `ongoing`, `live`, `completed`), el nombre de partits i de partits acabats, i el format, que es dedueix del nom: `swiss` («Swiss»), `bracket` («Knockouts», «Playoffs», «Final»…) o `groups` (la resta: lliga regular, Play-Ins).
+- **Classificació (`standings`):** balanç en partits i en partides de cada equip; els partits en directe només compten les partides ja guanyades. Ordre: victòries, derrotes, diferència de partides; els empatats comparteixen posició. A la fase suïssa, `qualified` amb 3 victòries i `eliminated` amb 3 derrotes (`SWISS_TARGET`).
+- **Quadre (`bracket_rounds`):** si una fase d'eliminatòries té 2ⁿ − 1 partits (també amb rivals encara «TBD»), es reparteixen per ordre cronològic en rondes de 2ⁿ⁻¹, …, 2 i 1 partit; si no, la ronda de cada partit és una més que la dels partits anteriors dels seus equips. Noms des del final: `final`, `semifinals`, `quarterfinals`, `round_of_16`…
+- **Fase suïssa per rondes (afegit el 9/12/2026):** `swiss_rounds()` dona un grup per ronda i balanç (`section = "swiss"`, `column` = la ronda, `name` = el balanç amb què hi arribaven els equips, p. ex. `"1-0"`), ordenats de més a menys victòries. La ronda d'un partit és una més que els partits que ja han jugat els seus equips a la fase; els partits amb un rival encara desconegut van a la ronda següent, al grup `"?"`. A l'app (`SwissRounds`), una columna per ronda («Ronda 1»…«Ronda 5»), separades 32 dp, i cada grup en un requadre propi (`SwissGroup`) amb una capçalera (balanç i nombre de partits) i les targetes dels partits a sota. La vora i la capçalera porten el color del que s'hi juga: verd si el guanyador es classifica (2 victòries), vermell si el perdedor queda eliminat (2 derrotes), daurat a 2-2, i gris a la resta. La taula de la classificació va sota el quadre.
+- **Doble eliminació (afegit el 9/12/2026):** el Play-In de Worlds 2026 és un GSL de 4 equips (dos partits inicials, partit de guanyadors, partit de perdedors, final de perdedors i partit de classificació), que abans sortia com a taula. `is_double_elimination()` el reconeix pels resultats: algun equip torna a jugar després de perdre, ningú no juga amb dues derrotes i un equip sense derrotes només s'enfronta a un amb una derrota a l'últim partit (una lliga o uns grups ho incompleixen de seguida). La fase passa al format `double_elimination` i `double_elimination_rounds()` en fa les rondes amb `section` (`upper`, `lower`, `final`) i `column`: cada quadre a la columna del número de ronda i el partit decisiu a la dreta. A la classificació, eliminats amb 2 derrotes i classificat el guanyador del partit decisiu. A l'app (`DoubleBracket`), com el quadre oficial: «Ronda 1», «Ronda 2»…, quadre de guanyadors a dalt, «Quadre de perdedors» a sota i el decisiu centrat entre tots dos. Les rondes de l'eliminatòria directa també porten `section` i `column`.
+- **Fase actual (`current_phase`):** la que es juga ara; si no, la pròxima que comença després d'una d'acabada; si no, l'última.
+- **App, pestanya Competicions** (nova a la barra inferior, entre Esports i Seguint): llista de competicions en curs (amb «EN DIRECTE» o «EN CURS»), pròximes i acabades, amb la fase actual i les dates. Dins d'una competició, capçalera (logotip, dates, estat, partits jugats) i dues pestanyes que es poden canviar lliscant (al principi n'hi havia tres; «Partits» es va treure el 9/12/2026, perquè els partits ja surten al quadre):
+  - **Classificació:** xips amb les fases (la seleccionada amb vora daurada; un punt a la que es juga ara) i la taula (#, equip, V-D, partides), amb una línia daurada sota els classificats de la suïssa. Les eliminatòries surten com a quadre: una columna per ronda que es desplaça en horitzontal, i cada partit a l'altura dels dos d'on surten els seus equips.
+  - Els partits de la fase surten al quadre (suïssa i eliminatòries) o, a les lligues i grups, sota la taula (en directe, pròxims i jugats, amb la mateixa targeta i campaneta que a Esports).
+  - **Equips:** vegeu el punt 10.
+- **Mode sense spoilers:** la classificació (quan ja hi ha resultats), el quadre i les estadístiques s'amaguen amb una targeta «Mostra els resultats», i els marcadors de les targetes dels partits, com a la resta de l'app.
+- **Dades (`CompetitionRepository`):** escolta `Competitions` (llista), `Competitions/{id}`, `Competitions/{id}/Teams` i els partits amb `competitionId` (sense `orderBy`, perquè no calgui cap índex compost). Regles de Firestore: lectura pública de `Competitions`.
 
 ### 12. Pàgines d'equip i cara a cara
 
@@ -292,8 +347,18 @@ Ara només es pot seguir partit a partit: cada partit és un *topic* de FCM (l'i
 
 | # | Funcionalitat | Dades | Esforç |
 |---|---|---|---|
-| 14 | Subscripció a equips | Ids d'equip de GRID (`teams[].baseInfo.id`) | Mitjà |
-| 15 | Subscripció a competicions | Lliga de cada partit (`league`, `LEAGUES`) | Mitjà |
+| 14 | Subscripció a equips ✅ | Ids d'equip de GRID (`teams[].baseInfo.id`) | Mitjà |
+| 15 | Subscripció a competicions ✅ | Lliga de cada partit (`league`, `LEAGUES`) | Mitjà |
+
+**Implementat (9/12/2026), la 14 i la 15:**
+
+- **App:** botó **Segueix / Seguint** (campaneta i text, daurat quan se segueix) a la barra superior de la pantalla d'una competició i de la de l'equip (dins de la competició). `SubscriptionRepository` té ara tres llistes amb la mateixa lògica (en local i, amb sessió, a `Users/{uid}`): partits (`subscribedMatches`, *topic* = id del partit), equips (`subscribedTeams`, `team-<id>`) i competicions (`subscribedCompetitions`, `competition-<id>`). En iniciar sessió s'uneixen totes tres amb les del compte, i amb un token nou es tornen a subscriure tots els *topics*. A la llista de competicions, una campaneta al costat del nom de les seguides.
+- **Backend (`messaging.py`):** `match_topics(match)` dona el *topic* del partit, els dels dos equips (si no són «TBD») i el de la competició (`Match.competition_id`, desat a l'`engine` del partit). Cada avís s'envia **un sol cop** amb una condició de FCM (`'3012986' in topics || 'team-47351' in topics || …`, com a molt 5 *topics*); si només hi ha el del partit, amb `topic=` com abans. Els avisos de la partida fan servir `Game.topics`, que `GameIsLive` omple en crear el joc (així `UpdateGameState` no ha de llegir el partit cada minut); els jocs anteriors només tenen el del partit.
+- **Totes les notificacions:** com demanava la funcionalitat, seguir un equip o una competició envia tots els avisos dels seus partits (no només l'inici i el resultat). Les preferències del Perfil (punt 8) els filtren igual que els dels partits seguits.
+- **Regles de Firestore:** `Users/{uid}` admet `subscribedTeams` (com a molt 200) i `subscribedCompetitions` (100), opcionals.
+- **Pestanya Seguint (afegit el 9/12/2026):** tres blocs per ordre, **Competicions**, **Equips** i **Partits** (aquest amb els apartats d'abans: en directe, pròximament i resultats). Les competicions fan servir la mateixa fila que la pestanya Competicions i obren la competició. Cada equip mostra el logotip, el codi, el nom i la competició on s'obre la seva pàgina (`followedTeams()`: la que té un partit en directe, si no una en curs, si no la més recent), i una campaneta per deixar-lo de seguir; si encara no surt a cap competició, ho diu i no s'obre. Estirar per refrescar també refresca les competicions.
+- **Partits dels equips i competicions seguits a Seguint (afegit el 9/12/2026):** el bloc **Partits** mostra els partits seguits amb la campaneta i també els que juga un equip seguit o són d'una competició seguida (`isFollowedMatch()`: l'id del partit, `competitionId` o els ids dels equips, sense els «TBD»). Es filtren les llistes que l'app ja escolta (en directe, els 150 pròxims i els 60 últims resultats), sense cap consulta nova. La campaneta de cada targeta continua indicant només si el partit se segueix directament; les notificacions arriben igualment pel *topic* de l'equip o de la competició.
+- **Pendent:** l'avís previ («T1 juga d'aquí a 1 hora») i una pàgina d'equip fora d'una competició (punt 12).
 
 ### 14. Subscripció a equips
 
@@ -421,8 +486,8 @@ Disseny complet a [`MODEL_DE_NEGOCI.md`](MODEL_DE_NEGOCI.md).
 
 Totes tres són visibles i aprofiten dades que ja arriben:
 
-1. **Draft i taula de jugadors (1, 2, 9):** ✅ fet (`Games/{id}.draft` i `Games/{id}.players`). Queda l'MVP de la 9.
+1. **Draft i taula de jugadors (1, 2, 9):** ✅ fet (`Games/{id}.draft` i `Games/{id}.players`).
 2. **Gràfic d'or (3):** ✅ fet (`Games/{id}.goldTimeline`).
-3. **Estadístiques de Worlds 2026 (10):** script per lots sobre les 46 sèries.
+3. **Estadístiques de Worlds 2026 (10):** ✅ fet (`Competitions/{id}`, pestanya Competicions).
 
 En últim lloc, sempre: **monetització** (anuncis i subscripció sense anuncis), quan hi hagi llicència comercial de GRID.

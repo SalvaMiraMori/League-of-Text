@@ -21,7 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -34,6 +36,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +61,8 @@ import com.leagueoftext.app.AppContainer
 import com.leagueoftext.app.BuildConfig
 import com.leagueoftext.app.R
 import com.leagueoftext.app.appContainer
+import com.leagueoftext.app.data.NotificationCategory
+import com.leagueoftext.app.data.NotificationLevel
 import com.leagueoftext.app.data.SignInResult
 import com.leagueoftext.app.ui.components.ScreenHeader
 import com.leagueoftext.app.ui.theme.RiotColors
@@ -74,9 +81,19 @@ data class ProfileUiState(
     val followingCount: Int = 0,
     val hideScores: Boolean = true,
     val notificationsEnabled: Boolean = true,
+    val notificationCategories: Set<NotificationCategory> = NotificationLevel.DEFAULT.categories.orEmpty(),
     val calendarView: Boolean = false,
     val busy: Boolean = false,
     val messageRes: Int? = null,
+) {
+    val notificationLevel: NotificationLevel get() = NotificationLevel.of(notificationCategories)
+}
+
+private data class Preferences(
+    val hideScores: Boolean,
+    val notificationsEnabled: Boolean,
+    val notificationCategories: Set<NotificationCategory>,
+    val calendarView: Boolean,
 )
 
 class ProfileViewModel(private val container: AppContainer) : ViewModel() {
@@ -90,21 +107,23 @@ class ProfileViewModel(private val container: AppContainer) : ViewModel() {
         combine(
             container.settings.hideScores,
             container.settings.notificationsEnabled,
+            container.settings.notificationCategories,
             container.settings.calendarView,
-            ::Triple,
+            ::Preferences,
         ),
         busy,
         message,
-    ) { user, subs, (hide, notify, calendar), isBusy, msg ->
+    ) { user, subs, prefs, isBusy, msg ->
         ProfileUiState(
             signedIn = user != null,
             name = user?.displayName,
             email = user?.email,
             photoUrl = user?.photoUrl?.toString(),
             followingCount = subs.size,
-            hideScores = hide,
-            notificationsEnabled = notify,
-            calendarView = calendar,
+            hideScores = prefs.hideScores,
+            notificationsEnabled = prefs.notificationsEnabled,
+            notificationCategories = prefs.notificationCategories,
+            calendarView = prefs.calendarView,
             busy = isBusy,
             messageRes = msg,
         )
@@ -135,6 +154,11 @@ class ProfileViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setNotificationsEnabled(value: Boolean) = container.settings.setNotificationsEnabled(value)
 
+    fun setNotificationLevel(level: NotificationLevel) = container.settings.setNotificationLevel(level)
+
+    fun setNotificationCategory(category: NotificationCategory, enabled: Boolean) =
+        container.settings.setNotificationCategory(category, enabled)
+
     fun setCalendarView(value: Boolean) = container.settings.setCalendarView(value)
 }
 
@@ -144,6 +168,7 @@ fun ProfileRoute() {
     val container = context.appContainer
     val viewModel: ProfileViewModel = viewModel(factory = viewModelFactory { initializer { ProfileViewModel(container) } })
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var showNotificationTypes by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.verticalScroll(rememberScrollState())) {
         ScreenHeader(stringResource(R.string.tab_profile))
@@ -198,6 +223,14 @@ fun ProfileRoute() {
                 checked = state.notificationsEnabled,
                 onChange = viewModel::setNotificationsEnabled,
             )
+            if (state.notificationsEnabled) {
+                NavigationRow(
+                    icon = Icons.Filled.Tune,
+                    title = stringResource(R.string.notification_types),
+                    subtitle = stringResource(state.notificationLevel.labelRes()),
+                    onClick = { showNotificationTypes = true },
+                )
+            }
             SettingRow(
                 icon = Icons.Filled.CalendarMonth,
                 title = stringResource(R.string.setting_calendar_view),
@@ -212,6 +245,36 @@ fun ProfileRoute() {
                 color = RiotColors.TextTertiary,
             )
         }
+    }
+
+    if (showNotificationTypes) {
+        NotificationTypesSheet(
+            categories = state.notificationCategories,
+            onLevel = viewModel::setNotificationLevel,
+            onCategory = viewModel::setNotificationCategory,
+            onDismiss = { showNotificationTypes = false },
+        )
+    }
+}
+
+/** Fila que obre una altra pantalla o un full: com [SettingRow], però amb una fletxa. */
+@Composable
+private fun NavigationRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = RiotColors.TextSecondary)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = RiotColors.TextPrimary)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = RiotColors.Gold)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = RiotColors.TextTertiary)
     }
 }
 

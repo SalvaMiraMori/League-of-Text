@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
+from . import competitions
+
 
 @dataclass
 class MatchTeam:
@@ -35,6 +37,8 @@ class Match:
     game_ids: list[str] = field(default_factory=list)
     winner: Optional[str] = None
     counted_games: list[str] = field(default_factory=list)
+    #: Id de la competició (``competitions.py``): *topic* ``competition-<id>`` de les notificacions.
+    competition_id: Optional[str] = None
 
     # ------------------------------------------------------------------ construcció
 
@@ -48,7 +52,11 @@ class Match:
         teams = [team_from_api(t) for t in (details.get("teams") or event.get("teams") or [])]
         games = event.get("games") or details.get("games") or []
         game_ids = [str(g["id"]) for g in sorted(games, key=lambda g: g.get("number", 0))]
-        return cls(match_id=match_id, best_of=best_of, teams=teams, game_ids=game_ids)
+        competition = event.get("competition") or competitions.competition_for(
+            (event.get("league") or {}).get("name", ""), event.get("startTime", "")
+        )
+        competition_id = competition.get("id") or None
+        return cls(match_id=match_id, best_of=best_of, teams=teams, game_ids=game_ids, competition_id=competition_id)
 
     @classmethod
     def from_dict(cls, data: dict) -> "Match":
@@ -59,6 +67,7 @@ class Match:
             game_ids=list(data.get("gameIds", [])),
             winner=data.get("winner"),
             counted_games=list(data.get("countedGames", [])),
+            competition_id=data.get("competitionId"),
         )
 
     def to_dict(self) -> dict:
@@ -69,6 +78,7 @@ class Match:
             "gameIds": self.game_ids,
             "winner": self.winner,
             "countedGames": self.counted_games,
+            "competitionId": self.competition_id,
         }
 
     # ------------------------------------------------------------------ estat

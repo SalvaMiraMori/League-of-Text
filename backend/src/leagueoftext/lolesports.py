@@ -86,6 +86,14 @@ def iter_schedule_events(direction: str = "newer") -> Iterator[dict]:
     log.warning("S'ha arribat al límit de %d pàgines del calendari", MAX_SCHEDULE_PAGES)
 
 
+def upcoming_competitions(now: datetime | None = None, leagues: tuple[str, ...] | None = None) -> list[dict]:
+    """L'API de LoL Esports no dona tornejos futurs sense partits: no hi ha properes competicions.
+
+    Existeix perquè :mod:`grid` i aquest mòdul tinguin les mateixes funcions (vegeu ``datasource.py``).
+    """
+    return []
+
+
 def get_live_events() -> list[dict]:
     data = _esports_get("all/live")["data"]
     return (data.get("schedule") or data.get("live") or {}).get("events", []) or []

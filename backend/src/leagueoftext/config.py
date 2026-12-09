@@ -15,6 +15,9 @@ DEFAULT_LEAGUES = ("LCK", "LEC", "LCS", "Worlds", "MSI", "First Stand")
 #: Quants dies endavant es programen els partits.
 DEFAULT_SCHEDULE_HORIZON_DAYS = 14
 
+#: Quants dies endavant es busquen les properes competicions (tornejos que encara no han començat).
+DEFAULT_COMPETITION_HORIZON_DAYS = 180
+
 #: Quanta antelació (minuts) abans de l'inici es comença a vigilar si un partit és en directe.
 DEFAULT_WATCH_BEFORE_MINUTES = 60
 
@@ -28,6 +31,10 @@ def leagues() -> tuple[str, ...]:
 
 def schedule_horizon_days() -> int:
     return int(os.environ.get("SCHEDULE_HORIZON_DAYS", DEFAULT_SCHEDULE_HORIZON_DAYS))
+
+
+def competition_horizon_days() -> int:
+    return int(os.environ.get("COMPETITION_HORIZON_DAYS", DEFAULT_COMPETITION_HORIZON_DAYS))
 
 
 def watch_before_minutes() -> int:

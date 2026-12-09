@@ -37,6 +37,8 @@ internal object FirestoreParsers {
             teams = teams,
             score = score,
             winnerId = doc.getString("winnerId"),
+            competitionId = doc.getString("competitionId").orEmpty(),
+            phaseId = ((doc.get("phase") as? Map<*, *>)?.get("id") as? String).orEmpty(),
         )
     }
 

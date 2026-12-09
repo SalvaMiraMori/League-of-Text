@@ -379,6 +379,10 @@ class Game:
         #: Minimapa de l'última lectura (només GRID): ``{"bounds": {...}, "structures": [...],
         #: "monsters": [...], "players": [...]}``. Vegeu :func:`grid.map_from_game`.
         self.map: Optional[dict] = None
+        #: *Topics* de FCM als quals s'envien els avisos del joc: el del partit i, si se saben,
+        #: els dels dos equips i el de la competició (vegeu :func:`messaging.match_topics`).
+        #: Buit en els jocs desats abans que existissin: aleshores només el del partit.
+        self.topics: list[str] = []
 
     # ------------------------------------------------------------------ creació / persistència
 
@@ -457,6 +461,7 @@ class Game:
         game.plates = {side: int(n) for side, n in (data.get("plates") or {}).items()}
         game.buffs = {side: {k: int(v) for k, v in (b or {}).items()} for side, b in (data.get("buffs") or {}).items()}
         game.map = data.get("map")
+        game.topics = list(data.get("topics") or [])
         return game
 
     def to_dict(self) -> dict:
@@ -484,6 +489,7 @@ class Game:
             "plates": self.plates,
             "buffs": self.buffs,
             "map": self.map,
+            "topics": self.topics,
         }
 
     @property
@@ -492,6 +498,18 @@ class Game:
 
     def team_ids(self) -> dict[str, str]:
         return {side: team.esports_team_id for side, team in self.teams.items()}
+
+    def firsts(self) -> dict[str, str]:
+        """Costat que ha fet cada «primer» de la partida: ``{"firstBlood": "red", "firstTower": "blue"…}``.
+
+        Surt dels ``firsts`` de cada equip a l'últim fotograma (només GRID, vegeu
+        :func:`grid.team_firsts`). Serveix per a les estadístiques del torneig (``competitions.py``).
+        """
+        result: dict[str, str] = {}
+        for side in SIDES:
+            for key in (self.last_frame.get(f"{side}Team") or {}).get("firsts") or []:
+                result.setdefault(key, side)
+        return result
 
     def side_of(self, team_id: str) -> Optional[str]:
         for side, team in self.teams.items():

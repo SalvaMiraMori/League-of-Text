@@ -100,7 +100,7 @@ def lambda_handler(event, context):
 
     events = game.drain_events()
     store.save_game(game, events)
-    messaging.send_game_events(events, match_id, game_id)
+    messaging.send_game_events(events, match_id, game_id, game.topics)
 
     if game.winner:
         scheduler.remove_polling_target(UPDATE_GAME_STATE, target_id)

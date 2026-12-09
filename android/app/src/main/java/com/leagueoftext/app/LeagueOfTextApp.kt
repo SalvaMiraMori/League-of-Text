@@ -8,6 +8,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
 import com.leagueoftext.app.data.AuthRepository
+import com.leagueoftext.app.data.CompetitionRepository
 import com.leagueoftext.app.data.MatchRepository
 import com.leagueoftext.app.data.MatchSource
 import com.leagueoftext.app.data.MockMatchRepository
@@ -64,6 +65,8 @@ class AppContainer(context: Context) {
         if (BuildConfig.MOCK_DATA) MockMatchRepository(firestoreMatches, appScope)
         else checkNotNull(firestoreMatches) { "Firebase no està configurat" }
     }
+    /** Competicions (sempre de Firestore, també amb les dades mock). */
+    val competitions: CompetitionRepository by lazy { CompetitionRepository(firestore, appScope) }
     val auth: AuthRepository by lazy { AuthRepository(firebaseAuth) }
     val subscriptions: SubscriptionRepository by lazy {
         SubscriptionRepository(prefs, firestore, firebaseAuth, appScope)
