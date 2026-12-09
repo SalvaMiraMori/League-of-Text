@@ -44,6 +44,10 @@ PLATES_END_S = 14 * 60
 #: Durada dels buffs que es marquen al resum de l'equip mentre estan actius: Mà del Baró (3 min) i
 #: Aspecte del Drac Ancestral (2:30). Es compten des de la lectura en què es veu l'objectiu.
 BUFF_DURATIONS_S = {"baron": 180, "elder": 150}
+#: Dracs elementals que calen per al punt d'ànima i per a l'ànima.
+SOUL_POINT_DRAGONS = 3
+SOUL_DRAGONS = 4
+ELDER = "elder"
 
 
 def draft_ready(draft: dict | None, playing_seconds: float = 0) -> bool:
@@ -81,6 +85,35 @@ def _multikill_from_counts(previous: dict, current: dict) -> Optional[int]:
         int(size) for size, count in (current.get("multikills") or {}).items() if int(count) > int(before.get(size, 0))
     ]
     return min(5, max(increased)) if increased else 1
+
+
+def elemental_dragons(dragons: list[str]) -> list[str]:
+    """Els dracs elementals d'un equip, per ordre (sense l'Elder)."""
+    return [d for d in dragons if d != ELDER]
+
+
+def soul_type(dragons: list[str]) -> Optional[str]:
+    """Element de l'ànima que pot aconseguir (o ha aconseguit) l'equip, o ``None`` si encara no se sap.
+
+    Al LoL, el tercer drac de la partida transforma el mapa i, a partir d'aquí, tots els dracs
+    elementals són d'aquell element (el de l'ànima). El tercer drac d'un equip és, com a mínim,
+    el tercer de la partida: amb 3 dracs, l'ànima és la del tercer, i amb 4, la del quart. Els
+    dos primers dracs de la partida són d'elements diferents, de manera que si un element es
+    repeteix és el de l'ànima: serveix quan l'ordre no és segur (diversos dracs en una lectura o
+    inici tardà, vegeu :func:`grid.merge_dragons`).
+    """
+    elementals = elemental_dragons(dragons)
+    if len(elementals) >= SOUL_DRAGONS:
+        return elementals[SOUL_DRAGONS - 1]
+    if len(elementals) < SOUL_POINT_DRAGONS:
+        return None
+    repeated = [d for d in elementals if elementals.count(d) > 1]
+    return repeated[-1] if repeated else elementals[SOUL_POINT_DRAGONS - 1]
+
+
+def _article(word: str) -> str:
+    """«a» o «an» davant d'una paraula en anglès («an ocean dragon», «a cloud dragon»)."""
+    return "an" if word[:1].lower() in "aeiou" else "a"
 
 
 def _optional_int(value) -> Optional[int]:
@@ -626,16 +659,23 @@ class Game:
             if not catch_up:
                 self._start_buff(side, "baron")
             self._emit("baron", f"{name} killed Baron Nashor!", side)
+        total_elementals = len(elemental_dragons(after.dragons))
         for index in range(len(before.dragons), len(after.dragons)):
             dragon = after.dragons[index]
-            if dragon == "elder":
+            if dragon == ELDER:
                 if not catch_up:
                     self._start_buff(side, "elder")
                 self._emit("elder", f"{name} killed the Elder Dragon!", side)
                 continue
-            self._emit("dragon", f"{name} killed a {dragon} dragon.", side)
-            if sum(1 for d in after.dragons[: index + 1] if d != "elder") == 4:
-                self._emit("soul", f"{name} got the {dragon} soul!", side)
+            self._emit("dragon", f"{name} killed {_article(dragon)} {dragon} dragon.", side)
+            so_far = after.dragons[: index + 1]
+            elementals = len(elemental_dragons(so_far))
+            # Punt d'ànima: el tercer drac elemental. Si el quart arriba a la mateixa lectura,
+            # només s'anuncia l'ànima.
+            if elementals == SOUL_POINT_DRAGONS and total_elementals == SOUL_POINT_DRAGONS:
+                self._emit("soul_point", f"{name} reached soul point ({soul_type(after.dragons)} soul).", side)
+            elif elementals == SOUL_DRAGONS:
+                self._emit("soul", f"{name} got the {soul_type(so_far)} soul!", side)
 
     def _participant_events(self, side: str, before: list[dict], after: list[dict], now: datetime) -> None:
         previous_by_id = {int(p["participantId"]): p for p in before}

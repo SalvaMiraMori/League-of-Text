@@ -19,6 +19,7 @@ import com.leagueoftext.app.data.PlayerItem
 import com.leagueoftext.app.data.PlayerStats
 import com.leagueoftext.app.data.TeamStats
 import com.leagueoftext.app.data.lineup
+import com.leagueoftext.app.data.dragonKindFromText
 import com.leagueoftext.app.ui.Formatters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -274,5 +275,32 @@ class ParsingTest {
         assertTrue(GameStats(grid, legacy).hasVoidGrubs)
         assertEquals(EventType.VOIDGRUBS, EventType.from("voidgrubs", "GEN killed 2 Voidgrubs."))
         assertEquals(EventType.HERALD, EventType.from("herald", "GEN killed the Rift Herald!"))
+    }
+
+    @Test
+    fun dragonTypes() {
+        val blue = FirestoreParsers.teamStats(mapOf("dragons" to 4L, "dragonTypes" to listOf("ocean", "Infernal", "cloud", "elder")))
+        assertEquals(listOf("ocean", "infernal", "cloud", "elder"), blue.dragonTypes)
+        assertEquals(listOf("ocean", "infernal", "cloud"), blue.elementalDragons)
+        assertTrue(GameStats(blue, blue).hasDragonTypes)
+        // Ànima: el quart drac elemental (l'Elder no compta).
+        assertNull(blue.soulType)
+        assertEquals("cloud", blue.copy(dragonTypes = listOf("ocean", "infernal", "cloud", "elder", "cloud")).soulType)
+        // Notificacions antigues sense dragonTypes: només el número.
+        val legacy = FirestoreParsers.teamStats(mapOf("dragons" to 2L))
+        assertNull(legacy.dragonTypes)
+        assertFalse(GameStats(legacy, legacy).hasDragonTypes)
+    }
+
+    @Test
+    fun soulPointEventsAndDragonKindFromText() {
+        assertEquals(EventType.SOUL_POINT, EventType.from("soul_point", "GEN reached soul point (cloud soul)."))
+        assertEquals(EventType.SOUL_POINT, EventType.from(null, "GEN reached soul point (cloud soul)."))
+        assertEquals(EventType.SOUL, EventType.from(null, "GEN got the cloud soul!"))
+        assertEquals("ocean", dragonKindFromText("GEN killed an ocean dragon."))
+        assertEquals("infernal", dragonKindFromText("GEN killed a Infernal dragon."))
+        assertEquals("cloud", dragonKindFromText("GEN got the cloud soul!"))
+        assertEquals("hextech", dragonKindFromText("GEN reached soul point (hextech soul)."))
+        assertNull(dragonKindFromText("GEN killed the Elder Dragon!"))
     }
 }

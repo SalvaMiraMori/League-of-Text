@@ -29,6 +29,20 @@ object RiotColors {
     val Baron = Color(0xFFA77BFF)
     /** Indicador del buff de l'Elder. */
     val Elder = Color(0xFF7FDDEB)
+
+    /**
+     * Daurat de les icones del client de LoL (les d'estadístiques de l'historial de partides): el
+     * color de les icones pròpies que no tenen equivalent de Riot, perquè lliguin amb les de Riot.
+     */
+    val IconGold = Color(0xFFC8AA6E)
+
+    /** Colors dels dracs elementals (icones de la fila de dracs i de l'ànima). */
+    val Infernal = Color(0xFFF0643C)
+    val Ocean = Color(0xFF3E8EDE)
+    val Cloud = Color(0xFFC9D6E3)
+    val Mountain = Color(0xFFB07A4A)
+    val Hextech = Color(0xFF2EC4B6)
+    val Chemtech = Color(0xFFA3CC3A)
 }
 
 private val ColorScheme = darkColorScheme(

@@ -2,7 +2,7 @@ import json
 
 from conftest import BLUE_ID, RED_ID
 
-from leagueoftext.game import Game, format_clock
+from leagueoftext.game import Game, format_clock, soul_type
 
 
 def start(window):
@@ -85,15 +85,58 @@ def test_objectives(window, make_frame, make_team):
     assert texts(game.drain_events()) == [
         "GEN destroyed the first tower!",
         "T1 destroyed a tower.",
-        "T1 killed a ocean dragon.",
+        "T1 killed an ocean dragon.",
         "T1 destroyed an inhibitor!",
         "T1 killed Baron Nashor!",
         "T1 killed a fire dragon.",
-        "T1 killed a ocean dragon.",
-        "T1 killed a ocean dragon.",
+        "T1 killed an ocean dragon.",
+        "T1 killed an ocean dragon.",
         "T1 got the ocean soul!",
         "T1 killed the Elder Dragon!",
     ]
+
+
+def test_soul_type():
+    assert soul_type([]) is None
+    assert soul_type(["ocean", "infernal"]) is None
+    # Amb 3 dracs, el tercer; amb 4, el quart (els dracs de després de transformar el mapa).
+    assert soul_type(["ocean", "infernal", "cloud"]) == "cloud"
+    assert soul_type(["ocean", "elder", "infernal", "cloud", "cloud"]) == "cloud"
+    # Ordre no segur (diversos dracs en una lectura): l'element que es repeteix és el de l'ànima.
+    assert soul_type(["cloud", "ocean", "ocean"]) == "ocean"
+    assert soul_type(["infernal", "cloud", "ocean", "cloud"]) == "cloud"
+
+
+def test_soul_point_and_soul(window, make_frame, make_team):
+    game, _ = start(window)
+    game.update(make_frame("2026-11-14T08:06:00.000Z", blue=make_team(dragons=["ocean"])))
+    game.update(make_frame("2026-11-14T08:11:00.000Z", blue=make_team(dragons=["ocean"]),
+                           red=make_team(offset=5, dragons=["infernal"])))
+    game.update(make_frame("2026-11-14T08:16:00.000Z", blue=make_team(dragons=["ocean", "cloud"]),
+                           red=make_team(offset=5, dragons=["infernal"])))
+    game.update(make_frame("2026-11-14T08:21:00.000Z", blue=make_team(dragons=["ocean", "cloud", "cloud"]),
+                           red=make_team(offset=5, dragons=["infernal"])))
+    game.update(make_frame("2026-11-14T08:26:00.000Z", blue=make_team(dragons=["ocean", "cloud", "cloud", "cloud"]),
+                           red=make_team(offset=5, dragons=["infernal"])))
+    events = game.drain_events()
+    assert texts(events) == [
+        "T1 killed an ocean dragon.",
+        "GEN killed an infernal dragon.",
+        "T1 killed a cloud dragon.",
+        "T1 killed a cloud dragon.",
+        "T1 reached soul point (cloud soul).",
+        "T1 killed a cloud dragon.",
+        "T1 got the cloud soul!",
+    ]
+    assert [e.type for e in events][-3:] == ["soul_point", "dragon", "soul"]
+    assert events[-3].side == "blue"
+
+
+def test_third_and_fourth_dragon_in_one_read_only_announce_the_soul(window, make_frame, make_team):
+    game, _ = start(window)
+    game.update(make_frame("2026-11-14T08:16:00.000Z", blue=make_team(dragons=["ocean", "cloud"])))
+    game.update(make_frame("2026-11-14T08:26:00.000Z", blue=make_team(dragons=["ocean", "cloud", "hextech", "hextech"])))
+    assert [e.type for e in game.drain_events()] == ["dragon", "dragon", "dragon", "dragon", "soul"]
 
 
 def test_pause_is_notified_once_and_clock_excludes_pause(window, make_frame):

@@ -1,5 +1,6 @@
 package com.leagueoftext.app.ui.match
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,14 +41,39 @@ import kotlinx.coroutines.delay
 private const val NAME_POPUP_MILLIS = 2500L
 
 /**
+ * Bombolla de nom oberta ara mateix (només n'hi pot haver una): la clau de la [NamedIcon] que la
+ * mostra. En tocar una altra icona, la clau canvia i la bombolla anterior es tanca sola.
+ */
+private object OpenNamePopup {
+    var key by mutableStateOf<Any?>(null)
+
+    /** Última bombolla tancada tocant fora i quan (per no tornar-la a obrir amb el mateix toc). */
+    var dismissedKey: Any? = null
+    var dismissedAt = 0L
+}
+
+/** Un toc fora que tanca la bombolla i acaba sobre la mateixa icona arriba en aquest temps. */
+private const val SAME_TAP_MILLIS = 400L
+
+/**
  * Icona que, en tocar-la, mostra una bombolla amb el seu nom ([name]) just a sobre, de l'estil de
  * les del gràfic d'or. Serveix per a les icones sense etiqueta (estadístiques dels equips i dels
- * jugadors, objectes). La bombolla es tanca tocant fora, tornant a tocar la icona o al cap d'uns
- * segons. El toc no arriba a la fila de sota (no la plega ni l'amplia).
+ * jugadors, objectes). Només hi ha una bombolla oberta alhora: tocant una altra icona, es tanca
+ * l'anterior i s'obre la nova amb el mateix toc. Es tanca també tocant fora, tornant a tocar la
+ * icona o al cap d'uns segons.
+ *
+ * La bombolla no és `focusable`: així el toc fora no es queda a la bombolla (abans, el primer toc
+ * només la tancava i calia tornar a tocar la icona nova). Quan el toc que la tanca és sobre la
+ * mateixa icona, no es torna a obrir ([SAME_TAP_MILLIS]).
  */
 @Composable
 internal fun NamedIcon(name: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    var shown by remember { mutableStateOf(false) }
+    val key = remember { Any() }
+    val shown = OpenNamePopup.key === key
+    // Si la icona desapareix amb la bombolla oberta, es tanca.
+    DisposableEffect(key) {
+        onDispose { if (OpenNamePopup.key === key) OpenNamePopup.key = null }
+    }
     Box(
         modifier = modifier.clickable(
             enabled = name.isNotBlank(),
@@ -54,20 +81,30 @@ internal fun NamedIcon(name: String, modifier: Modifier = Modifier, content: @Co
             indication = null,
             role = Role.Button,
             onClickLabel = name,
-        ) { shown = !shown },
+        ) {
+            val justDismissed = OpenNamePopup.dismissedKey === key &&
+                SystemClock.uptimeMillis() - OpenNamePopup.dismissedAt < SAME_TAP_MILLIS
+            OpenNamePopup.key = if (shown || justDismissed) null else key
+        },
         contentAlignment = Alignment.Center,
     ) {
         content()
         if (shown) {
             LaunchedEffect(Unit) {
                 delay(NAME_POPUP_MILLIS)
-                shown = false
+                if (OpenNamePopup.key === key) OpenNamePopup.key = null
             }
             val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
             Popup(
                 popupPositionProvider = remember(gap) { AboveAnchor(gap) },
-                onDismissRequest = { shown = false },
-                properties = PopupProperties(focusable = true),
+                onDismissRequest = {
+                    if (OpenNamePopup.key === key) {
+                        OpenNamePopup.key = null
+                        OpenNamePopup.dismissedKey = key
+                        OpenNamePopup.dismissedAt = SystemClock.uptimeMillis()
+                    }
+                },
+                properties = PopupProperties(focusable = false, dismissOnClickOutside = true),
             ) {
                 Text(
                     name,
