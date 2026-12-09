@@ -85,9 +85,21 @@ def env(monkeypatch):
                  "delete_match", "load_game", "save_game", "load_player_roles"):
         monkeypatch.setattr(store, name, getattr(fake, name))
 
-    pushes, calls = [], []
-    monkeypatch.setattr(messaging, "send", lambda match_id, title, body, **kw: pushes.append(body) or True)
-    monkeypatch.setattr(messaging, "send_game_events", lambda events, m, g: pushes.extend(e.text for e in events))
+    pushes, calls, topics, refreshed = [], [], [], []
+    monkeypatch.setattr(store, "refresh_competition_of", refreshed.append)
+    monkeypatch.setattr(store, "refresh_competition", refreshed.append)
+
+    def send(match_id, title, body, **kw):
+        pushes.append(body)
+        topics.append(kw.get("topics"))
+        return True
+
+    def send_game_events(events, m, g, game_topics=None):
+        pushes.extend(e.text for e in events)
+        topics.extend(game_topics for _ in events)
+
+    monkeypatch.setattr(messaging, "send", send)
+    monkeypatch.setattr(messaging, "send_game_events", send_game_events)
 
     polling = {}
     monkeypatch.setattr(scheduling.Scheduler, "schedule_once", lambda self, rule, when, target, payload: calls.append(("once", rule, payload)))
@@ -95,7 +107,7 @@ def env(monkeypatch):
     monkeypatch.setattr(scheduling.Scheduler, "add_polling_target", lambda self, logical, tid, payload: polling.__setitem__(tid, payload))
     monkeypatch.setattr(scheduling.Scheduler, "remove_polling_target", lambda self, logical, tid: polling.pop(tid, None))
     monkeypatch.setattr(scheduling.Scheduler, "invoke_async", lambda self, logical, payload: calls.append(("invoke", logical, payload)))
-    return SimpleNamespace(store=fake, pushes=pushes, calls=calls, polling=polling)
+    return SimpleNamespace(store=fake, pushes=pushes, calls=calls, polling=polling, topics=topics, refreshed=refreshed)
 
 
 def test_full_match_flow(env, monkeypatch, window):
@@ -107,6 +119,9 @@ def test_full_match_flow(env, monkeypatch, window):
     assert env.store.matches["m1"]["state"] == "scheduled"
     assert env.store.matches["m1"]["league"]["image"] == "https://x/worlds.png"
     assert env.calls[-1][0] == "once"
+    competition_id = env.store.matches["m1"]["competitionId"]
+    assert competition_id and env.refreshed == [competition_id]  # la competició ja surt a l'app
+    assert env.store.matches["m1"]["teamIds"] == [BLUE_ID, RED_ID]
     # Una segona execució sense canvis no torna a programar res.
     assert get_scheduled_matches.lambda_handler({}, CONTEXT)["skipped"] == 1
 
@@ -170,6 +185,9 @@ def test_full_match_flow(env, monkeypatch, window):
     ids = sorted(env.store.notifications)
     assert ids == [f"{n:05d}" for n in range(1, len(ids) + 1)]  # ids únics i consecutius
     assert env.store.notifications[ids[-1]]["type"] == "game_end"
+    # Els avisos arriben als que segueixen el partit, els equips o la competició (un sol missatge).
+    assert env.topics[-1] == ["m1", f"team-{BLUE_ID}", f"team-{RED_ID}", f"competition-{competition_id}"]
+    assert "m1" in env.refreshed  # classificació i estadístiques actualitzades
 
 
 def test_postponed_match_is_dropped(env, monkeypatch):

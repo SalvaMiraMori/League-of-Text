@@ -138,6 +138,8 @@ Resources:
       FunctionName: UpdateMatchState
       Handler: leagueoftext.handlers.update_match_state.lambda_handler
       Role: !GetAtt BackendRole.Arn
+      # Recalcula la competició (classificació i estadístiques): llegeix tots els seus partits i jocs.
+      Timeout: 120
 
   GameIsLive:
     Type: AWS::Serverless::Function

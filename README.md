@@ -18,7 +18,7 @@
 
 - **Event-driven backend:** six Lambdas that schedule each other with EventBridge rules, which only run while a match is live.
 - **Real-time app:** Firestore listeners with an offline cache, pull to refresh, a spoiler-free mode and a monthly/weekly/daily calendar.
-- **Notifications** grouped per match; the app is available in Catalan, Spanish and English.
+- **Notifications** grouped per match, with a choice of which alerts to get (results only, key moments, everything or per category); the app is available in Catalan, Spanish and English.
 - **Tested** with pytest, including the whole match flow with in-memory test doubles.
 - Started as my Bachelor's thesis (University of Barcelona, 2023) and rebuilt in 2026: bugs fixed, new architecture and no credentials in the code. See the [list of changes](docs/CANVIS.md).
 
@@ -57,14 +57,24 @@ La interfície s'inspira en l'app **Riot Mobile**: fons fosc, títols grans, fil
 - **Icones de Riot:** els objectius fan servir les icones del minimapa del joc (de CommunityDragon): baró, larves, herald, torres, inhibidors i nexe, a les files d'estadístiques dels equips, a la cronologia i al gràfic d'or. Les kills (espases creuades) fan servir la de l'historial de partides del client; l'or i el CS, icones pròpies vectorials (les de Riot són massa petites). Si no es poden baixar, surten les icones pròpies. Les que no tenen equivalent de Riot (plaques, nivell, visió…) es pinten amb el daurat de les icones del client perquè lliguin amb les de Riot.
 - **Objectius secundaris (GRID):** notificacions noves quan un equip mata larves del Buit (amb quantes: «GEN killed 2 Voidgrubs.», «… (3 in total).») i el herald; la primera torre ja tenia la seva. Al resum de cada equip hi ha dues files noves, **Plaques** (plaques de les torres exteriors fins al minut 14) i **Larves**. Quan un equip mata el baró o l'Elder, sota el nom de l'equip (a la capçalera de la partida) surt una pastilla lila (baró) o cian (Elder) amb la icona de Riot del monstre i el temps de buff que queda (3:00 i 2:30), mentre està actiu. A la cronologia, el resum de cada notificació emesa mentre un equip tenia el buff el mostra igual, amb el temps que quedava en aquell moment.
 - **Valor del baró (GRID):** a la pastilla del buff del baró, al costat del temps que queda, surt en daurat l'or que l'equip ha guanyat amb aquell baró fins ara («+1.2k», el *Baron power play* de GRID), que s'actualitza amb cada lectura. Quan s'acaba el buff (o la partida, si s'acaba abans) arriba una notificació amb el valor final: «GEN's Baron power play: +2,400 gold.». Si un equip té tots dos buffs, les pastilles van una sota l'altra (primer el baró i després l'Elder); les del vermell, en mirall, alineades a la dreta i amb la icona a la dreta.
-- **Minimapa (GRID):** al resum de la partida, una secció plegable «Mapa» amb el minimapa de la Clau de la Invocadora: les torres, els inhibidors i els nexes del color de cada equip (apagats si han caigut, i els inhibidors amb el temps que falta perquè tornin), els monstres de cada fossat (larves, herald, baró, el pròxim drac o l'Elder, Atakhan i els crancs), en gris i amb el compte enrere si no són vius, i la icona del campió de cada jugador viu on és, amb una vora del color de l'equip (els morts no hi surten; a la secció «Draft i jugadors», sobre la icona del campió i al costat del nivell, surt el temps que els falta per reaparèixer). Els jugadors llisquen d'una posició a la següent entre lectures. Tocant una icona, el seu nom. En una partida acabada, l'estat final sense jugadors; al detall de cada notificació, el mapa d'aquell moment. Per tenir el mapa més al dia, el backend llegeix GRID 5 vegades per minut (una cada 12 s) en lloc de 4.
+- **Minimapa (GRID):** al resum de la partida, una secció plegable «Mapa» amb el minimapa de la Clau de la Invocadora: les torres, els inhibidors i els nexes del color de cada equip (apagats si han caigut, i els inhibidors amb el temps que falta perquè tornin), els monstres de cada fossat (larves, herald, baró, el pròxim drac o l'Elder, Atakhan i els crancs), en gris i amb el compte enrere si no són vius, i la icona del campió de cada jugador viu on és, amb una vora del color de l'equip (els morts no hi surten; a la secció «Draft i jugadors», sobre la icona del campió i al costat del nivell, surt el temps que els falta per reaparèixer). Els jugadors llisquen d'una posició a la següent entre lectures. Tocant una icona, el seu nom. En una partida acabada el mapa no surt al resum; al detall de cada notificació, el mapa d'aquell moment. Per tenir el mapa més al dia, el backend llegeix GRID 5 vegades per minut (una cada 12 s) en lloc de 4.
+- **Preferències de notificació:** al Perfil, sota l'interruptor de notificacions, «Quins avisos» obre un full on es tria entre **Només resultats** (inici i final de cada partida i resultat del partit), **Moments clau** (també el draft, la primera sang, les multikills, el baró, l'Elder i els dracs) i **Tot** (per defecte), o es personalitza grup a grup: resultats, draft, primera sang i multikills, totes les kills, baró i Elder, dracs i ànima, torres i inhibidors, larves i herald, i pauses. El filtre es fa a l'app amb el tipus de cada missatge, sense canvis al backend, i només afecta les notificacions push (la cronologia ho continua mostrant tot).
+- **Competicions (punts 10 i 11 del full de ruta):** pestanya nova **Competicions** a la barra inferior, amb totes les competicions (Worlds 2026, LCK 2027…) agrupades en **En curs** (amb «EN DIRECTE» si s'hi juga un partit ara), **Pròximes** i **Acabades**. Dins d'una competició, dues pestanyes i una fila amb les fases (la que es juga ara, marcada i triada per defecte):
+  - **Classificació** de la fase: taula amb la posició, el balanç en partits (V-D) i en partides; a la fase suïssa, els classificats (3 victòries) en verd i els eliminats (3 derrotes) en gris. A la fase suïssa, a sobre de la taula, el quadre per rondes com l'oficial: una columna per ronda amb els partits agrupats pel balanç dels equips (a la segona ronda, «1-0» i «0-1»). Cada grup va en un requadre amb el balanç i el nombre de partits: verd si el guanyador es classifica, vermell si el perdedor queda eliminat i daurat si es decideixen totes dues coses (2-2). Les eliminatòries es mostren com un **quadre** per rondes (quarts, semifinals, final), que es desplaça en horitzontal, amb el guanyador de cada partit ressaltat. Les fases de doble eliminació (com el Play-In de Worlds) surten com el quadre oficial: quadre de guanyadors a dalt, quadre de perdedors a sota i el partit decisiu a la dreta.
+  - Els partits no tenen pestanya pròpia: surten al quadre de la fase suïssa i de les eliminatòries (tocant-ne un s'obre) i, a les lligues i grups, sota la taula (en directe, pròxims i jugats, amb la campaneta de cada partit).
+  - **Equips:** una **taula** amb tots els equips, per ordre alfabètic, i les seves estadístiques: balanç de partides, % de victòries, or per minut, kills i morts per partida, durada, torres, dracs i barons per partida, primera sang, primera torre i primer drac, i el % de barons (la part dels barons de les seves partides que ha fet l'equip). Tocant la capçalera d'una columna s'ordena per aquella estadística (del millor al pitjor; un altre toc, al revés) i tocant «Equip» es torna a l'ordre alfabètic. La columna de l'equip queda fixa i la resta es desplaça en horitzontal. Tocant un equip s'obre la seva pàgina.
+  - **Pàgina de l'equip** a la competició: balanç, estadístiques (victòries amb cada costat, durada, or per minut, kills i morts, objectius i «primers») i **estadístiques de cada jugador** (partides, KDA, K/M/A mitjans, participació en kills, CS i or per minut, visió i els campions que ha jugat amb el seu balanç), i els partits de l'equip.
+  - Amb «Amaga els resultats» activat, la classificació, el quadre i les estadístiques de la taula d'equips s'amaguen fins que es toca «Mostra els resultats» (la llista d'equips es continua veient).
+  - El backend ho calcula tot (`competitions.py`) i ho desa a `Competitions/{id}` cada cop que un partit comença o s'acaba una partida; `scripts/update_competitions.py` ho recalcula i completa els partits antics.
+- **Seguir equips i competicions (punts 14 i 15):** botó **Segueix** a la pantalla d'una competició i a la d'un equip. Es reben les notificacions de tots els partits de les competicions i dels equips seguits (també sense compte; amb sessió iniciada es desen a `Users/{uid}.subscribedTeams` i `subscribedCompetitions`). Cada avís arriba **un sol cop** encara que se segueixi el partit i també l'equip o la competició: el backend l'envia amb una condició de FCM sobre els *topics* del partit, dels dos equips (`team-<id>`) i de la competició (`competition-<id>`).
+- **Pestanya Seguint:** tres blocs per ordre: **Competicions** (les seguides, que obren la competició), **Equips** (logotip, nom i la competició on s'obre la seva pàgina, amb la campaneta per deixar-los de seguir) i **Partits** (en directe, pròximament i resultats): els seguits amb la campaneta i també els dels equips i les competicions seguits.
 
 **Pendent**
 
 - Revocar i regenerar les credencials que encara són a l'historial del repositori antic (vegeu [`docs/CANVIS.md`](docs/CANVIS.md)).
 - Fer el desplegament definitiu del backend amb les credencials noves i comprovar-lo durant una jornada de competició real (amb GRID, quan Open Access hi afegeixi lligues; ara només té Worlds 2026).
 - Afegir tests de la interfície de l'app (ara només hi ha tests unitaris de lectura de dades i de lligues).
-- Més funcionalitats amb les dades de GRID (estadístiques del torneig…), subscripció a equips i competicions, una cronologia en forma d'eix de temps vertical, widgets per a la pantalla d'inici (pròxims partits i partits en directe) i, en últim lloc, la monetització (anuncis amb AdMob i una subscripció de 0,99 €/mes per treure'ls; vegeu [`docs/MODEL_DE_NEGOCI.md`](docs/MODEL_DE_NEGOCI.md)): vegeu el [full de ruta](docs/FULL_DE_RUTA.md).
+- Més funcionalitats amb les dades de GRID (estadístiques per campió, MVP, pàgina d'equip fora d'una competició i cara a cara), mostrar a Seguint els partits dels equips i les competicions seguits, una cronologia en forma d'eix de temps vertical, widgets per a la pantalla d'inici (pròxims partits i partits en directe) i, en últim lloc, la monetització (anuncis amb AdMob i una subscripció de 0,99 €/mes per treure'ls; vegeu [`docs/MODEL_DE_NEGOCI.md`](docs/MODEL_DE_NEGOCI.md)): vegeu el [full de ruta](docs/FULL_DE_RUTA.md).
 
 ## Arquitectura
 
@@ -91,7 +101,7 @@ flowchart LR
 | `GetScheduledMatches` | Recorre el calendari, desa els partits de les dues setmanes vinents (`state = scheduled`) i programa una regla *one-shot* una hora abans de cadascun. Si un partit canvia d'hora o d'equips, l'actualitza i el reprograma. |
 | `MatchIsLiveScheduler` | Esborra la regla *one-shot* i afegeix el partit a la regla `MatchIsLive`. |
 | `MatchIsLive` | Comprova cada minut si el partit ha començat; quan comença, el passa a `live` i invoca `UpdateMatchState`. Si al cap de 6 h no ha començat, deixa de vigilar-lo. |
-| `UpdateMatchState` | Compta les victòries, envia el marcador i programa la partida següent, o tanca el partit (`completed`). |
+| `UpdateMatchState` | Compta les victòries, envia el marcador i programa la partida següent, o tanca el partit (`completed`). Després recalcula la classificació i les estadístiques de la competició. |
 | `GameIsLive` | Espera que hi hagi dades en directe de la partida i la crea. |
 | `UpdateGameState` | Llegeix l'estat de la partida (GRID: 5 lectures per minut, una cada 12 s; LoL Esports: instantànies de 10 s), genera els esdeveniments, els desa i els envia. |
 
@@ -102,13 +112,13 @@ android/                 App Android (Kotlin, Jetpack Compose, Material 3)
   app/src/main/java/com/leagueoftext/app/
     data/                Models, lectura de Firestore, repositoris (partits, subscripcions, sessió, preferències)
     notifications/       Recepció de FCM i notificacions agrupades per partit
-    ui/                  Pantalles: Esports, detall del partit, Seguint, Perfil; tema i components
+    ui/                  Pantalles: Esports, Competicions (classificació, estadístiques, equip), detall del partit, Seguint, Perfil; tema i components
 backend/                 Backend en Python per a AWS Lambda
   src/leagueoftext/      Codi compartit (API, lògica de partit i de joc, Firestore, FCM, EventBridge)
     handlers/            Un mòdul per Lambda
   tests/                 Tests amb pytest (lògica i flux complet amb dobles en memòria)
   template.yaml          Plantilla d'AWS SAM (6 Lambdes, capa de dependències i rol IAM)
-  scripts/               Migració del model antic, explorador de GRID i importació de partits ja jugats
+  scripts/               Migració del model antic, explorador de GRID, importació de partits ja jugats i càlcul de les competicions
 firebase/                Regles de seguretat i índexs de Firestore
 docs/                    Documentació addicional
 ```
@@ -117,11 +127,13 @@ docs/                    Documentació addicional
 
 | Ruta | Contingut |
 |---|---|
-| `Matches/{matchId}` | `state` (`scheduled` · `live` · `completed`), `startTime`, `bestOf`, `league`, `blockName`, `teams`, `score`, `winnerId` |
-| `Matches/{matchId}/Games/{gameId}` | `number`, `state`, `winnerId`, equips, temps de joc, estadístiques en directe (`stats.blue`, `stats.red`; amb GRID, també `voidGrubs`, `plates` i, mentre dura el buff, `baronBuffUntil` / `elderBuffUntil` i l'or del baró, `baronPowerPlay`) i, amb GRID, el draft (`draft`) i els jugadors per posició (`players.blue`, `players.red`); `goldTimeline` (or de cada equip un cop per minut, per al gràfic d'or) |
+| `Matches/{matchId}` | `state` (`scheduled` · `live` · `completed`), `startTime`, `bestOf`, `league`, `blockName`, `teams`, `score`, `winnerId`, `competition` / `competitionId`, `phase` i `teamIds` |
+| `Matches/{matchId}/Games/{gameId}` | `number`, `state`, `winnerId`, equips, temps de joc, estadístiques en directe (`stats.blue`, `stats.red`; amb GRID, també `voidGrubs`, `plates` i, mentre dura el buff, `baronBuffUntil` / `elderBuffUntil` i l'or del baró, `baronPowerPlay`) i, amb GRID, el draft (`draft`) i els jugadors per posició (`players.blue`, `players.red`); `goldTimeline` (or de cada equip un cop per minut, per al gràfic d'or) i, en acabar, `firsts` (qui ha fet la primera sang, la primera torre, el primer drac i el primer baró) |
 | `…/Games/{gameId}/Notifications/{seq}` | `type`, `text`, `playingTime`, `side`, i estadístiques i jugadors en aquell moment |
 | `Players/{gridPlayerId}` | `name` i `role` (posició apresa dels objectes, per ordenar el draft i els jugadors) |
-| `Users/{uid}` | `subscribedMatches` (només el pot llegir i escriure el mateix usuari) |
+| `Competitions/{competitionId}` | Nom, dates, estat (`upcoming` · `ongoing` · `completed`), `live`, fase actual i, per a cada fase, el format (`swiss` · `groups` · `bracket`), la classificació (`standings`) i el quadre (`rounds`). Ho calcula el backend |
+| `Competitions/{competitionId}/Teams/{teamId}` | Estadístiques de l'equip a la competició i de cadascun dels seus jugadors (`players`, amb els campions jugats) |
+| `Users/{uid}` | `subscribedMatches`, `subscribedTeams` i `subscribedCompetitions` (només el pot llegir i escriure el mateix usuari) |
 
 Si tens dades del model antic (`ScheduledMatches`, `LiveMatches`, `CompletedMatches`), copia-les amb `backend/scripts/migrate_legacy_collections.py` (per defecte fa una simulació; afegeix `--apply` per escriure). Si es talla, es pot tornar a executar i continua on era. L'app també sap llegir les notificacions antigues.
 
@@ -185,7 +197,9 @@ Variables opcionals: `DATA_SOURCE` (`grid` o `lolesports`, per defecte `grid`), 
 
 Per explorar l'API de GRID sense desplegar res: `python backend/scripts/grid_explore.py --help`. Amb `fields` es veuen els camps que es poden demanar d'un tipus (p. ex. `GamePlayerStateLol`), amb `cs <sèrie>`, els minions de cada jugador, i amb `map <sèrie>`, les dades per al minimapa (posicions, rellotges de reaparició, habilitats i efectes actius de cada jugador).
 
-Per importar a Firestore partits que ja s'han jugat (p. ex. el Mundial 2026): `python backend/scripts/import_grid_series.py` (simulació) i després amb `--apply`. Si GRID no respon a temps amb alguna sèrie, l'script la torna a provar, continua amb la resta i al final diu com repetir les que han fallat. Vegeu [`docs/GRID_API.md`](docs/GRID_API.md#importar-partits-ja-jugats).
+Per importar a Firestore partits que ja s'han jugat (p. ex. el Mundial 2026): `python backend/scripts/import_grid_series.py` (simulació) i després amb `--apply`. Si GRID no respon a temps amb alguna sèrie, l'script la torna a provar, continua amb la resta i al final diu com repetir les que han fallat. Vegeu [`docs/GRID_API.md`](docs/GRID_API.md#importar-partits-ja-jugats). En acabar, l'script també calcula la classificació i les estadístiques de les competicions importades.
+
+Per calcular les competicions dels partits que ja hi havia a Firestore (i afegir-los `competitionId`, `phase` i `teamIds`): `python backend/scripts/update_competitions.py` (simulació) i després amb `--apply`. Per tenir les estadístiques de primera sang, primera torre, primer drac i primer baró del Mundial 2026, torna a executar abans `import_grid_series.py --apply`.
 
 ## Tecnologies
 

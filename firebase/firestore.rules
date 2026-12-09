@@ -11,14 +11,26 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Competicions (classificació i estadístiques): lectura pública, les calcula el backend.
+    match /Competitions/{competitionId}/{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Llista opcional amb un límit de mida (subscripcions de l'usuari).
+    function validList(data, key, max) {
+      return !(key in data) || (data[key] is list && data[key].size() <= max);
+    }
+
     // Cada usuari només pot llegir i modificar el seu propi document.
     match /Users/{uid} {
       allow read, delete: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null
         && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['subscribedMatches', 'updatedAt'])
-        && request.resource.data.subscribedMatches is list
-        && request.resource.data.subscribedMatches.size() <= 500;
+        && request.resource.data.keys().hasOnly(['subscribedMatches', 'subscribedTeams', 'subscribedCompetitions', 'updatedAt'])
+        && validList(request.resource.data, 'subscribedMatches', 500)
+        && validList(request.resource.data, 'subscribedTeams', 200)
+        && validList(request.resource.data, 'subscribedCompetitions', 100);
     }
 
     match /{document=**} {

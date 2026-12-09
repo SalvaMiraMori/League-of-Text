@@ -24,6 +24,14 @@ class SettingsRepository(private val prefs: SharedPreferences) {
     val notificationsEnabled: StateFlow<Boolean>
         field = MutableStateFlow(prefs.getBoolean(KEY_NOTIFICATIONS, true))
 
+    /**
+     * Grups de notificacions que l'usuari vol rebre (vegeu [NotificationCategory]). Es desa el nivell
+     * i, només si és personalitzat, la llista de grups: així els nivells predefinits inclouen sols
+     * els grups que s'afegeixin en versions noves.
+     */
+    val notificationCategories: StateFlow<Set<NotificationCategory>>
+        field = MutableStateFlow(readNotificationCategories())
+
     /** Si està activat, la pantalla d'Esports mostra un calendari en lloc de la llista de dies. */
     val calendarView: StateFlow<Boolean>
         field = MutableStateFlow(prefs.getBoolean(KEY_CALENDAR_VIEW, false))
@@ -44,6 +52,37 @@ class SettingsRepository(private val prefs: SharedPreferences) {
         notificationsEnabled.value = value
     }
 
+    /** Aplica un nivell predefinit. [NotificationLevel.CUSTOM] no fa res: es tria grup a grup. */
+    fun setNotificationLevel(level: NotificationLevel) {
+        level.categories?.let(::saveNotificationCategories)
+    }
+
+    fun setNotificationCategory(category: NotificationCategory, enabled: Boolean) {
+        val current = notificationCategories.value
+        saveNotificationCategories(if (enabled) current + category else current - category)
+    }
+
+    private fun saveNotificationCategories(categories: Set<NotificationCategory>) {
+        val level = NotificationLevel.of(categories)
+        prefs.edit {
+            putString(KEY_NOTIFICATION_LEVEL, level.name)
+            if (level == NotificationLevel.CUSTOM) {
+                putStringSet(KEY_NOTIFICATION_CATEGORIES, categories.map { it.name }.toSet())
+            } else {
+                remove(KEY_NOTIFICATION_CATEGORIES)
+            }
+        }
+        notificationCategories.value = categories
+    }
+
+    private fun readNotificationCategories(): Set<NotificationCategory> {
+        val level = NotificationLevel.entries.firstOrNull { it.name == prefs.getString(KEY_NOTIFICATION_LEVEL, null) }
+            ?: NotificationLevel.DEFAULT
+        level.categories?.let { return it }
+        val names = prefs.getStringSet(KEY_NOTIFICATION_CATEGORIES, null) ?: return NotificationLevel.DEFAULT.categories.orEmpty()
+        return NotificationCategory.entries.filter { it.name in names }.toSet()
+    }
+
     fun setCalendarView(value: Boolean) {
         prefs.edit { putBoolean(KEY_CALENDAR_VIEW, value) }
         calendarView.value = value
@@ -57,6 +96,8 @@ class SettingsRepository(private val prefs: SharedPreferences) {
     private companion object {
         const val KEY_HIDE_SCORES = "hide_scores"
         const val KEY_NOTIFICATIONS = "notifications_enabled"
+        const val KEY_NOTIFICATION_LEVEL = "notification_level"
+        const val KEY_NOTIFICATION_CATEGORIES = "notification_categories"
         const val KEY_CALENDAR_VIEW = "calendar_view"
         const val KEY_CALENDAR_MODE = "calendar_mode"
     }

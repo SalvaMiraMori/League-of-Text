@@ -40,10 +40,11 @@ def lambda_handler(event, context):
     ]
     roles = store.load_player_roles(player_ids) if window.get("draft") else {}
     game = Game.start(match_id, game_id, window, game_number, match.team_codes() if match else None, roles)
+    game.topics = messaging.match_topics(match)
 
     events = game.drain_events()
     store.save_game(game, events)
-    messaging.send_game_events(events, match_id, game_id)
+    messaging.send_game_events(events, match_id, game_id, game.topics)
 
     next_window = lolesports.next_window_start(window["frames"][0]["rfc460Timestamp"])
     scheduler.add_polling_target(

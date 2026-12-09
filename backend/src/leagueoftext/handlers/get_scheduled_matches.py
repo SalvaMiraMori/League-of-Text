@@ -29,6 +29,7 @@ def lambda_handler(event, context):
     horizon = utcnow() + timedelta(days=config.schedule_horizon_days())
     watch_before = timedelta(minutes=config.watch_before_minutes())
     scheduled, updated, skipped = 0, 0, 0
+    changed_competitions: set[str] = set()
 
     for api_event in datasource.api().iter_schedule_events("newer"):
         if api_event.get("type", "match") != "match":
@@ -48,12 +49,14 @@ def lambda_handler(event, context):
             continue
 
         new_doc = store.match_document_from_event(api_event)
-        changed = existing is None or any(existing.get(k) != new_doc[k] for k in ("startTime", "teams", "bestOf"))
+        changed = existing is None or any(existing.get(k) != new_doc[k] for k in ("startTime", "teams", "bestOf", "competitionId"))
         if not changed:
             skipped += 1
             continue
 
         store.upsert_scheduled_match(api_event)
+        if new_doc.get("competitionId"):
+            changed_competitions.add(new_doc["competitionId"])
         payload = {"matchId": match_id, "startTime": api_event["startTime"]}
         watch_at = start - watch_before
         if is_soon(watch_at):
@@ -68,5 +71,11 @@ def lambda_handler(event, context):
         else:
             updated += 1
 
+    # Les competicions noves surten a l'app (com a «pròximes») abans que comenci el primer partit.
+    for competition_id in sorted(changed_competitions):
+        try:
+            store.refresh_competition(competition_id)
+        except Exception:  # noqa: BLE001
+            log.exception("No s'ha pogut actualitzar la competició %s", competition_id)
     log.info("Partits nous: %d, actualitzats: %d, sense canvis: %d", scheduled, updated, skipped)
     return {"scheduled": scheduled, "updated": updated, "skipped": skipped}

@@ -46,6 +46,9 @@ data class Match(
     val teams: List<Team>,
     val score: Map<String, Int>,
     val winnerId: String?,
+    /** Competició i fase del partit (pestanya Competicions); buits als partits antics. */
+    val competitionId: String = "",
+    val phaseId: String = "",
 ) {
     val team1: Team get() = teams.getOrElse(0) { Team.TBD }
     val team2: Team get() = teams.getOrElse(1) { Team.TBD }

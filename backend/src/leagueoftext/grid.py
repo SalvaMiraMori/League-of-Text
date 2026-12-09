@@ -30,7 +30,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from . import champions, config
+from . import champions, competitions, config
 from .positions import is_quest_reward, role_from_items
 from .lolesports import format_timestamp, format_window_time, next_window_start, parse_timestamp  # noqa: F401
 
@@ -299,12 +299,18 @@ def series_to_event(series: dict, state: str, leagues: tuple[str, ...] | None = 
                 "image": info.get("logoUrl") or "",
             }
         )
+    start_time = format_timestamp(parse_timestamp(series["startTimeScheduled"]))
+    block_name = tournament.get("nameShortened") or ""
+    tournament_name = tournament.get("name") or ((tournament.get("parent") or {}).get("name") or "")
     return {
         "id": series_id,
         "type": "match",
         "state": state,
-        "startTime": format_timestamp(parse_timestamp(series["startTimeScheduled"])),
-        "blockName": tournament.get("nameShortened") or "",
+        "startTime": start_time,
+        "blockName": block_name,
+        # Competició (edició del torneig) i fase: vegeu competitions.py.
+        "competition": competitions.competition_for(league, start_time, tournament_name),
+        "phase": competitions.phase_for(block_name, str(tournament.get("id", ""))),
         "league": {"id": str(tournament.get("id", "")), "name": league, "slug": league_slug(league), "image": ""},
         "match": {
             "id": series_id,
@@ -456,11 +462,28 @@ def baron_power_plays(team: dict) -> list[int]:
     return [int(entry.get("value") or 0) for entry in entries]
 
 
+#: Objectius de GRID amb ``completedFirst`` que interessen per a les estadístiques del torneig:
+#: ``slayDragon`` compta tots els dracs (també l'Elder), de manera que el primer és el primer drac.
+FIRST_OBJECTIVES = {"destroyTower": "firstTower", "slayDragon": "firstDragon", "slayBaron": "firstBaron"}
+
+
+def team_firsts(team: dict) -> list[str]:
+    """«Primers» que ha fet l'equip: ``firstBlood`` (``firstKill`` d'algun jugador), ``firstTower``,
+    ``firstDragon`` i ``firstBaron`` (``completedFirst`` de l'objectiu)."""
+    firsts = [
+        FIRST_OBJECTIVES[o["type"]]
+        for o in team.get("objectives") or []
+        if o.get("type") in FIRST_OBJECTIVES and o.get("completedFirst") and int(o.get("completionCount") or 0) > 0
+    ]
+    if any(p.get("firstKill") for p in team.get("players") or []):
+        firsts.insert(0, "firstBlood")
+    return firsts
+
+
 def _team_frame(team: dict, previous: dict | None, offset: int) -> dict:
     objectives = _objective_counts(team)
-    first_tower = any(
-        o.get("type") == "destroyTower" and o.get("completedFirst") for o in team.get("objectives") or []
-    )
+    firsts = team_firsts(team)
+    first_tower = "firstTower" in firsts
     participants = []
     for index, player in enumerate(_ordered_players(team), start=1 + offset):
         participants.append(
@@ -483,6 +506,7 @@ def _team_frame(team: dict, previous: dict | None, offset: int) -> dict:
         "totalKills": int(team.get("kills", 0)),
         "towers": objectives.get("destroyTower", 0),
         "firstTower": first_tower,
+        "firsts": firsts,
         "inhibitors": objectives.get("destroyFortifier", 0),
         "barons": objectives.get("slayBaron", 0),
         # Objectius secundaris (no són a livestats): vegeu Game._team_events i Game._update_plates.

@@ -503,10 +503,13 @@ private fun GameDetailsCard(
             HorizontalDivider(color = RiotColors.Divider, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
             DraftAndPlayersSection(draft, players, live = game.state != GameState.COMPLETED, stateKey = "game-${game.id}")
         }
-        // Minimapa (només GRID): en directe, l'última lectura; acabada, l'estat final sense jugadors.
-        game.map?.let { map ->
-            HorizontalDivider(color = RiotColors.Divider, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
-            MapSection(map, players, showPlayers = game.state != GameState.COMPLETED, stateKey = "map-${game.id}")
+        // Minimapa (només GRID): en directe, l'última lectura. En una partida acabada no surt al resum
+        // (sí al detall de cada notificació de la cronologia, amb el mapa d'aquell moment).
+        if (game.state != GameState.COMPLETED) {
+            game.map?.let { map ->
+                HorizontalDivider(color = RiotColors.Divider, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
+                MapSection(map, players, showPlayers = true, stateKey = "map-${game.id}")
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.leagueoftext.app.ui
 
 import android.Manifest
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.HorizontalDivider
@@ -39,6 +41,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.leagueoftext.app.R
 import com.leagueoftext.app.notifications.LiveNotifications
+import com.leagueoftext.app.ui.competitions.CompetitionRoute
+import com.leagueoftext.app.ui.competitions.CompetitionsRoute
+import com.leagueoftext.app.ui.competitions.TeamRoute
 import com.leagueoftext.app.ui.esports.EsportsRoute
 import com.leagueoftext.app.ui.following.FollowingRoute
 import com.leagueoftext.app.ui.match.MatchDetailRoute
@@ -50,16 +55,22 @@ val LocalRequestNotificationPermission = staticCompositionLocalOf<() -> Unit> { 
 
 private object Routes {
     const val ESPORTS = "esports"
+    const val COMPETITIONS = "competitions"
     const val FOLLOWING = "following"
     const val PROFILE = "profile"
     const val MATCH = "match/{matchId}"
+    const val COMPETITION = "competition/{competitionId}"
+    const val TEAM = "competition/{competitionId}/team/{teamId}"
     fun match(id: String) = "match/$id"
+    fun competition(id: String) = "competition/${Uri.encode(id)}"
+    fun team(competitionId: String, teamId: String) = "competition/${Uri.encode(competitionId)}/team/${Uri.encode(teamId)}"
 }
 
 private data class TopLevel(val route: String, val labelRes: Int, val icon: ImageVector)
 
 private val topLevel = listOf(
     TopLevel(Routes.ESPORTS, R.string.tab_esports, Icons.Filled.EmojiEvents),
+    TopLevel(Routes.COMPETITIONS, R.string.tab_competitions, Icons.Filled.Leaderboard),
     TopLevel(Routes.FOLLOWING, R.string.tab_following, Icons.Filled.Notifications),
     TopLevel(Routes.PROFILE, R.string.tab_profile, Icons.Filled.Person),
 )
@@ -132,8 +143,41 @@ fun LeagueOfTextNavHost(pendingMatchId: String?, onPendingMatchHandled: () -> Un
                 composable(Routes.ESPORTS) {
                     EsportsRoute(onOpenMatch = { navController.navigate(Routes.match(it)) })
                 }
+                composable(Routes.COMPETITIONS) {
+                    CompetitionsRoute(onOpenCompetition = { navController.navigate(Routes.competition(it)) })
+                }
+                composable(
+                    route = Routes.COMPETITION,
+                    arguments = listOf(navArgument("competitionId") { type = NavType.StringType }),
+                ) { entry ->
+                    val competitionId = entry.arguments?.getString("competitionId").orEmpty()
+                    CompetitionRoute(
+                        competitionId = competitionId,
+                        onBack = { navController.popBackStack() },
+                        onOpenMatch = { navController.navigate(Routes.match(it)) },
+                        onOpenTeam = { navController.navigate(Routes.team(competitionId, it)) },
+                    )
+                }
+                composable(
+                    route = Routes.TEAM,
+                    arguments = listOf(
+                        navArgument("competitionId") { type = NavType.StringType },
+                        navArgument("teamId") { type = NavType.StringType },
+                    ),
+                ) { entry ->
+                    TeamRoute(
+                        competitionId = entry.arguments?.getString("competitionId").orEmpty(),
+                        teamId = entry.arguments?.getString("teamId").orEmpty(),
+                        onBack = { navController.popBackStack() },
+                        onOpenMatch = { navController.navigate(Routes.match(it)) },
+                    )
+                }
                 composable(Routes.FOLLOWING) {
-                    FollowingRoute(onOpenMatch = { navController.navigate(Routes.match(it)) })
+                    FollowingRoute(
+                        onOpenMatch = { navController.navigate(Routes.match(it)) },
+                        onOpenCompetition = { navController.navigate(Routes.competition(it)) },
+                        onOpenTeam = { competitionId, teamId -> navController.navigate(Routes.team(competitionId, teamId)) },
+                    )
                 }
                 composable(Routes.PROFILE) { ProfileRoute() }
                 composable(

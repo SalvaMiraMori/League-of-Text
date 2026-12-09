@@ -23,7 +23,14 @@ entre ``ScheduledMatches``, ``LiveMatches`` i ``CompletedMatches``)::
 
     Players/{gridPlayerId}: name, role (top | jungle | mid | bot | support)   (per ordenar el draft)
 
-    Users/{uid}: subscribedMatches[...]   (l'escriu l'app)
+    Competitions/{competitionId}: classificació de cada fase i dades de la competició
+        Teams/{teamId}: estadístiques de l'equip i dels seus jugadors   (vegeu competitions.py)
+
+    Users/{uid}: subscribedMatches[...], subscribedTeams[...], subscribedCompetitions[...]   (l'escriu l'app)
+
+Cada partit porta també ``competition{id, name}``, ``competitionId``, ``phase{id, name}`` i
+``teamIds`` (vegeu :func:`match_document_from_event`), i cada joc acabat, ``firsts`` (qui ha fet la
+primera sang, la primera torre, el primer drac i el primer baró).
 """
 from __future__ import annotations
 
@@ -34,7 +41,7 @@ from typing import Iterable, Optional
 import firebase_admin
 from firebase_admin import credentials, firestore
 
-from . import config
+from . import competitions, config
 from .game import Game, GameEvent
 from .match import Match, team_from_api
 
@@ -44,6 +51,13 @@ MATCHES = "Matches"
 GAMES = "Games"
 NOTIFICATIONS = "Notifications"
 PLAYERS = "Players"
+COMPETITIONS = "Competitions"
+TEAMS = "Teams"
+
+#: Camps dels jocs que calen per a les estadístiques de la competició (sense el mapa ni l'engine).
+GAME_STATS_FIELDS = [
+    "esportsGameId", "state", "winnerId", "blueTeamId", "redTeamId", "playingSeconds", "stats", "players", "firsts",
+]
 
 SCHEDULED = "scheduled"
 LIVE = "live"
@@ -90,6 +104,8 @@ def match_document_from_event(event: dict) -> dict:
     for team in teams:
         team.pop("wins", None)
     best_of = int((details.get("strategy") or {}).get("count") or 1)
+    competition = event.get("competition") or competitions.competition_for(league.get("name", ""), event["startTime"])
+    phase = event.get("phase") or competitions.phase_for(event.get("blockName", ""), str(league.get("id", "")))
     return {
         "esportsMatchId": str(details.get("id") or event["id"]),
         "startTime": event["startTime"],
@@ -103,6 +119,11 @@ def match_document_from_event(event: dict) -> dict:
             "image": (league.get("image") or "").replace("http://", "https://"),
         },
         "teams": teams,
+        # Competició, fase i ids dels equips: pestanya Competicions i pàgines d'equip de l'app.
+        "competition": competition,
+        "competitionId": competition["id"],
+        "phase": phase,
+        "teamIds": competitions.team_ids({"teams": teams}),
     }
 
 
@@ -220,6 +241,7 @@ def save_game(game: Game, events: list[GameEvent]) -> None:
             "players": game.players,
             "goldTimeline": game.gold_timeline,
             "map": game.map,
+            "firsts": game.firsts(),
             "engine": game.to_dict(),
             "updatedAt": firestore.SERVER_TIMESTAMP,
         },
@@ -242,3 +264,75 @@ def save_game(game: Game, events: list[GameEvent]) -> None:
             for event in events[chunk_start:chunk_start + BATCH_LIMIT]:
                 extra.set(notifications.document(event.doc_id), event.to_firestore())
             extra.commit()
+
+
+# --------------------------------------------------------------------------- competicions
+
+
+def _where(query, field: str, op: str, value):
+    try:
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        return query.where(filter=FieldFilter(field, op, value))
+    except ImportError:  # versions antigues de google-cloud-firestore
+        return query.where(field, op, value)
+
+
+def competition_matches(competition_id: str) -> list[dict]:
+    query = _where(db().collection(MATCHES), "competitionId", "==", competition_id)
+    return [{**(snap.to_dict() or {}), "esportsMatchId": (snap.to_dict() or {}).get("esportsMatchId") or snap.id}
+            for snap in query.stream()]
+
+
+def competition_games(match_id: str) -> list[dict]:
+    games = match_ref(match_id).collection(GAMES).select(GAME_STATS_FIELDS)
+    return [snap.to_dict() or {} for snap in games.stream()]
+
+
+def refresh_competition(competition_id: str) -> Optional[dict]:
+    """Torna a calcular la classificació i les estadístiques d'una competició i les desa.
+
+    Llegeix tots els partits de la competició i els jocs dels que ja han començat (uns 180 documents
+    per a un Worlds sencer). Es crida quan un partit comença o s'acaba un joc, i des de
+    ``scripts/update_competitions.py``.
+    """
+    matches = competition_matches(competition_id)
+    if not matches:
+        return None
+    games = {m["esportsMatchId"]: competition_games(m["esportsMatchId"]) for m in matches if m.get("state") != SCHEDULED}
+    competition = next((m["competition"] for m in matches if m.get("competition")), {"id": competition_id})
+    doc, teams = competitions.build_competition(competition, matches, games)
+
+    ref = db().collection(COMPETITIONS).document(competition_id)
+    existing = {snap.id for snap in ref.collection(TEAMS).select([]).stream()}
+    batch, count = db().batch(), 0
+
+    def add(operation) -> None:
+        nonlocal batch, count
+        operation(batch)
+        count += 1
+        if count == BATCH_LIMIT:
+            batch.commit()
+            batch, count = db().batch(), 0
+
+    add(lambda b: b.set(ref, {**doc, "updatedAt": firestore.SERVER_TIMESTAMP}))
+    for team_id, team in teams.items():
+        add(lambda b, t=team_id, d=team: b.set(ref.collection(TEAMS).document(t), {**d, "updatedAt": firestore.SERVER_TIMESTAMP}))
+    for team_id in existing - set(teams):
+        add(lambda b, t=team_id: b.delete(ref.collection(TEAMS).document(t)))
+    if count:
+        batch.commit()
+    log.info("Competició %s actualitzada: %d partits, %d equips", competition_id, len(matches), len(teams))
+    return doc
+
+
+def refresh_competition_of(match_id: str) -> None:
+    """Actualitza la competició d'un partit. Un error aquí no ha d'aturar el seguiment del partit."""
+    try:
+        data = get_match(match_id) or {}
+        competition_id = data.get("competitionId")
+        if competition_id:
+            refresh_competition(competition_id)
+    except Exception:  # noqa: BLE001
+        log.exception("No s'ha pogut actualitzar la competició del partit %s", match_id)
+
