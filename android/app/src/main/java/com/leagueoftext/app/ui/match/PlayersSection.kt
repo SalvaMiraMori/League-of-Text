@@ -278,6 +278,23 @@ private fun ChampionWithLevel(slot: LineupSlot, size: Dp, dead: Boolean, alignEn
                     .background(RiotColors.Background)
                     .padding(horizontal = 4.dp),
             )
+            // Mort (en directe): el temps que li falta per reaparèixer, a l'altra cantonada de baix.
+            if (dead && stats.respawnIn > 0) {
+                Text(
+                    text = respawnClock(stats.respawnIn),
+                    color = RiotColors.Live,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .align(if (alignEnd) Alignment.BottomEnd else Alignment.BottomStart)
+                        .offset(x = if (alignEnd) 4.dp else (-4).dp, y = 4.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(RiotColors.Background)
+                        .padding(horizontal = 4.dp),
+                )
+            }
         }
     }
 }

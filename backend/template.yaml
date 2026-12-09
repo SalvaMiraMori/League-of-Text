@@ -153,6 +153,9 @@ Resources:
       Handler: leagueoftext.handlers.update_game_state.lambda_handler
       Role: !GetAtt BackendRole.Arn
       MemorySize: 512
+      # 5 lectures de GRID cada 12 s (l'última al segon 48) + desar: no hi cap en els 50 s per
+      # defecte. Per sota de 60 perquè no se solapi amb l'execució del minut següent.
+      Timeout: 59
 
 Outputs:
   GetScheduledMatchesArn:

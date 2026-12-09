@@ -77,6 +77,7 @@ internal object FirestoreParsers {
         draft = (doc.get("draft") as? Map<*, *>)?.let { draft(it) },
         players = (doc.get("players") as? Map<*, *>)?.let { players(it) },
         goldTimeline = goldTimeline(doc.get("goldTimeline") as? List<*>),
+        map = (doc.get("map") as? Map<*, *>)?.let { gameMap(it) },
     )
 
     /** Camp `goldTimeline` del joc: `[{seconds, blue, red}, ...]` (vegeu `Game._record_gold` al backend). */
@@ -117,6 +118,53 @@ internal object FirestoreParsers {
             ?: emptyList(),
     )
 
+    /**
+     * Camp `map` del joc o d'una notificació (vegeu `grid.map_from_game` al backend). `null` si no
+     * hi ha cap estructura, monstre ni jugador amb posició.
+     */
+    fun gameMap(map: Map<*, *>): GameMap? {
+        fun items(key: String) = (map[key] as? List<*>)?.mapNotNull { it as? Map<*, *> }.orEmpty()
+        val bounds = (map["bounds"] as? Map<*, *>)?.let { b ->
+            val minX = (b["minX"] as? Number)?.toFloat()
+            val minY = (b["minY"] as? Number)?.toFloat()
+            val maxX = (b["maxX"] as? Number)?.toFloat()
+            val maxY = (b["maxY"] as? Number)?.toFloat()
+            if (minX != null && minY != null && maxX != null && maxY != null && maxX > minX && maxY > minY) {
+                MapBounds(minX, minY, maxX, maxY)
+            } else {
+                null
+            }
+        } ?: MapBounds.SUMMONERS_RIFT
+        val structures = items("structures").map {
+            MapStructure(
+                id = it.string("id"),
+                type = StructureType.from(it["type"] as? String),
+                side = side(it["side"] as? String),
+                x = it.int("x"),
+                y = it.int("y"),
+                destroyed = it["destroyed"] as? Boolean ?: false,
+                health = it.int("health"),
+                maxHealth = it.int("maxHealth"),
+                respawnIn = it.int("respawnIn"),
+            )
+        }
+        val monsters = items("monsters").map {
+            MapMonster(it.string("id"), it.int("x"), it.int("y"), it["alive"] as? Boolean ?: false, it.int("respawnIn"))
+        }
+        val players = items("players").mapNotNull {
+            val team = side(it["side"] as? String) ?: return@mapNotNull null
+            MapPlayer(it.string("playerId"), team, it.int("x"), it.int("y"), it["alive"] as? Boolean ?: true, it.int("respawnIn"))
+        }
+        if (structures.isEmpty() && monsters.isEmpty() && players.isEmpty()) return null
+        return GameMap(bounds, structures, monsters, players)
+    }
+
+    private fun side(value: String?): EventSide? = when (value) {
+        "blue" -> EventSide.BLUE
+        "red" -> EventSide.RED
+        else -> null
+    }
+
     /** Camp `players` del joc o d'una notificació (vegeu `grid.players_from_game` al backend). */
     fun players(map: Map<*, *>): GamePlayers? {
         fun side(key: String) = (map[key] as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.let(::playerStats) }.orEmpty()
@@ -125,6 +173,7 @@ internal object FirestoreParsers {
     }
 
     private fun playerStats(map: Map<*, *>) = PlayerStats(
+        playerId = map.string("playerId"),
         player = map.string("player"),
         champion = map.string("champion"),
         image = map.string("image"),
@@ -143,6 +192,7 @@ internal object FirestoreParsers {
         visionScore = map.double("visionScore"),
         cs = map.int("cs"),
         alive = map["alive"] as? Boolean ?: true,
+        respawnIn = map.int("respawnIn"),
         health = map.int("health"),
         maxHealth = map.int("maxHealth"),
         // Firestore desa les claus dels mapes com a text: {"2": 1, "3": 1}.
@@ -175,6 +225,7 @@ internal object FirestoreParsers {
             stats = stats,
             players = (doc.get("players") as? Map<*, *>)?.let { players(it) },
             playingSeconds = (doc.get("playingSeconds") as? Number)?.toInt() ?: clockToSeconds(playingTime),
+            map = (doc.get("map") as? Map<*, *>)?.let { gameMap(it) },
         )
     }
 

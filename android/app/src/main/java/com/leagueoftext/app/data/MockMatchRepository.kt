@@ -153,6 +153,7 @@ private class MockGame(
 
     fun toGame(elapsed: Int): Game {
         val t = clock(elapsed)
+        val players = mockPlayers(t, timeline.statsAt(t))
         return Game(
             id = id,
             number = number,
@@ -166,8 +167,83 @@ private class MockGame(
             paused = false,
             stats = timeline.statsAt(t),
             draft = mockDraft(),
-            players = mockPlayers(t, timeline.statsAt(t)),
+            players = players,
             goldTimeline = timeline.goldTimeline(t),
+            map = mockMap(t, timeline.statsAt(t), players),
+        )
+    }
+
+    /**
+     * Minimapa inventat però coherent amb la cronologia: les estructures caigudes segons les torres
+     * i els inhibidors de cada equip (per ordre: exterior, interior i de l'inhibidor de cada carril),
+     * els monstres segons quan s'han matat (amb el compte enrere) i els jugadors anant i venint pel
+     * seu carril. Les posicions són les de la Clau de la Invocadora (unitats del joc, com GRID).
+     */
+    private fun mockMap(seconds: Int, stats: GameStats, players: GamePlayers): GameMap {
+        val events = timeline.events.filter { it.seconds <= seconds }
+        fun lastAt(vararg types: String) = events.lastOrNull { it.type in types }?.seconds
+        val structures = MOCK_STRUCTURES.map { (id, x, y) ->
+            val side = if (id.startsWith("blue")) EventSide.BLUE else EventSide.RED
+            // Les estructures d'un equip les tira l'altre: torres i inhibidors de l'estadística del rival.
+            val enemy = if (side == EventSide.BLUE) stats.red else stats.blue
+            val type = when {
+                id.endsWith("nexus") -> StructureType.NEXUS
+                "inhibitor" in id -> StructureType.INHIBITOR
+                else -> StructureType.TOWER
+            }
+            val color = id.substringBefore('-')
+            val destroyed = when (type) {
+                StructureType.TOWER -> MOCK_TOWER_ORDER.indexOf(id.removePrefix("$color-")) in 0 until enemy.towers
+                StructureType.INHIBITOR -> MOCK_INHIBITOR_ORDER.indexOf(id.removePrefix("$color-")) in 0 until enemy.inhibitors
+                StructureType.NEXUS -> finished && winner?.id != (if (side == EventSide.BLUE) blue.id else red.id)
+            }
+            val maxHealth = when (type) {
+                StructureType.NEXUS -> 5500
+                StructureType.INHIBITOR -> 3300
+                StructureType.TOWER -> if (id.endsWith("-1") && "base" !in id) 5000 else 3600
+            }
+            MapStructure(id, type, side, x, y, destroyed, if (destroyed) 0 else maxHealth, maxHealth)
+        }
+
+        fun respawn(killedAt: Int?, delay: Int) = killedAt?.let { (it + delay - seconds).coerceAtLeast(0) } ?: 0
+        val grubsTaken = lastAt("voidgrubs") != null
+        val heraldTaken = lastAt("herald") != null
+        val baronRespawn = respawn(lastAt("baron"), 360)
+        val soul = lastAt("soul") != null
+        val dragonRespawn = respawn(lastAt("dragon", "soul", "soul_point", "elder"), if (soul) 360 else 300)
+        val nextDrake = events.filter { it.type == "dragon" }.getOrNull(2)?.let { dragonKindFromText(it.text) } ?: "infernal"
+        val monsters = buildList {
+            (1..3).forEach { n -> add(MapMonster("voidGrub$n", 4600 + n * 150, 10000, alive = seconds >= 300 && !grubsTaken && seconds < 840)) }
+            add(MapMonster("riftHerald", 4728, 9300, alive = seconds in 840 until 1200 && !heraldTaken))
+            add(MapMonster("baron", 5007, 10471, alive = seconds >= 1200 && baronRespawn == 0, respawnIn = baronRespawn))
+            add(MapMonster(if (soul) "elderDragon" else "${nextDrake}Drake", 9866, 4414,
+                alive = seconds >= 300 && dragonRespawn == 0, respawnIn = dragonRespawn))
+            val crabCycle = (seconds - 210) % 300
+            add(MapMonster("riftScuttlerTop", 4400, 9600, alive = seconds >= 210 && crabCycle < 150,
+                respawnIn = if (seconds >= 210 && crabCycle >= 150) 300 - crabCycle else 0))
+            add(MapMonster("riftScuttlerBot", 10500, 5170, alive = seconds >= 210 && crabCycle >= 60,
+                respawnIn = if (seconds >= 210 && crabCycle < 60) 60 - crabCycle else 0))
+        }
+
+        fun lanePlayers(list: List<PlayerStats>, side: EventSide, offset: Int) = list.mapIndexed { index, player ->
+            val path = MOCK_PATHS[player.role] ?: MOCK_PATHS.getValue("mid")
+            // Va i ve pel carril; el vermell, en mirall (el mapa és simètric respecte a la diagonal).
+            val phase = kotlin.math.sin(seconds / 45.0 + index * 1.7 + offset)
+            val f = 0.5 + 0.5 * phase
+            var x = path.first.first + (path.second.first - path.first.first) * f
+            var y = path.first.second + (path.second.second - path.first.second) * f
+            if (side == EventSide.RED) {
+                val mx = MOCK_MAP_SIZE - y
+                y = MOCK_MAP_SIZE - x
+                x = mx
+            }
+            MapPlayer(player.playerId, side, x.toInt(), y.toInt(), player.alive, player.respawnIn)
+        }
+        return GameMap(
+            bounds = MapBounds.SUMMONERS_RIFT,
+            structures = structures,
+            monsters = monsters,
+            players = lanePlayers(players.blue, EventSide.BLUE, 0) + lanePlayers(players.red, EventSide.RED, 5),
         )
     }
 
@@ -187,6 +263,7 @@ private class MockGame(
                 val alive = finished || (seconds / 37 + index * 7 + offset) % 11 != 0
                 val maxHealth = 600 + level * 105
                 PlayerStats(
+                    playerId = "$id-${offset + index}",
                     player = "${t.code} ${pick.roleLabel.lowercase().replaceFirstChar { it.uppercase() }}",
                     champion = pick.champion,
                     image = pick.image,
@@ -205,6 +282,7 @@ private class MockGame(
                     visionScore = seconds / 60.0 * if (pick.role == "support") 2.6 else 1.2,
                     cs = (seconds / 60.0 * CS_PER_MINUTE[index]).toInt(),
                     alive = alive,
+                    respawnIn = if (alive) 0 else 12 + level * 2,
                     health = if (alive) maxHealth * (40 + (seconds + index * 13) % 60) / 100 else 0,
                     maxHealth = maxHealth,
                     multikills = if (kills >= 4) mapOf(2 to kills / 4) + (if (kills >= 7) mapOf(3 to 1) else emptyMap()) else emptyMap(),
@@ -250,6 +328,8 @@ private class MockGame(
                     stats = event.stats,
                     players = mockPlayers(event.seconds, event.stats),
                     playingSeconds = event.seconds,
+                    map = if (event.type in listOf("draft", "game_start")) null
+                    else mockMap(event.seconds, event.stats, mockPlayers(event.seconds, event.stats)),
                 )
             }
             .reversed()
@@ -257,6 +337,39 @@ private class MockGame(
 }
 
 private const val DDRAGON = "https://ddragon.leagueoflegends.com/cdn/16.20.1"
+
+/** Estructures de la Clau de la Invocadora amb els ids i les posicions de GRID (unitats del joc). */
+private val MOCK_STRUCTURES: List<Triple<String, Int, Int>> = listOf(
+    Triple("blue-turret-top-1", 981, 10441), Triple("blue-turret-top-2", 1512, 6699), Triple("blue-turret-top-3", 1169, 4287),
+    Triple("blue-turret-mid-1", 5846, 6396), Triple("blue-turret-mid-2", 5048, 4812), Triple("blue-turret-mid-3", 3651, 3696),
+    Triple("blue-turret-bot-1", 10504, 1029), Triple("blue-turret-bot-2", 6919, 1483), Triple("blue-turret-bot-3", 4281, 1253),
+    Triple("blue-turret-base-1", 1748, 2270), Triple("blue-turret-base-2", 2177, 1807),
+    Triple("blue-inhibitor-top", 1172, 3583), Triple("blue-inhibitor-mid", 3210, 3217), Triple("blue-inhibitor-bot", 3468, 1230),
+    Triple("blue-nexus", 1572, 1678),
+    Triple("red-turret-top-1", 4318, 13875), Triple("red-turret-top-2", 7943, 13411), Triple("red-turret-top-3", 10481, 13650),
+    Triple("red-turret-mid-1", 8955, 8510), Triple("red-turret-mid-2", 9767, 10113), Triple("red-turret-mid-3", 11134, 11207),
+    Triple("red-turret-bot-1", 13866, 4505), Triple("red-turret-bot-2", 13327, 8226), Triple("red-turret-bot-3", 13624, 10572),
+    Triple("red-turret-base-1", 12611, 13084), Triple("red-turret-base-2", 13052, 12612),
+    Triple("red-inhibitor-top", 11275, 13663), Triple("red-inhibitor-mid", 11593, 11669), Triple("red-inhibitor-bot", 13594, 11319),
+    Triple("red-nexus", 13243, 13235),
+)
+
+/** Ordre en què cauen les torres de cada equip al mock (sense el prefix del color). */
+private val MOCK_TOWER_ORDER = listOf(
+    "turret-bot-1", "turret-top-1", "turret-mid-1", "turret-bot-2", "turret-top-2", "turret-mid-2",
+    "turret-bot-3", "turret-top-3", "turret-mid-3", "turret-base-1", "turret-base-2",
+)
+private val MOCK_INHIBITOR_ORDER = listOf("inhibitor-bot", "inhibitor-top", "inhibitor-mid")
+
+/** Recorregut de cada posició del costat blau (de, a); el vermell en fa el mirall. */
+private val MOCK_PATHS: Map<String, Pair<Pair<Int, Int>, Pair<Int, Int>>> = mapOf(
+    "top" to ((1300 to 5000) to (3500 to 13300)),
+    "jungle" to ((3500 to 8000) to (8500 to 3000)),
+    "mid" to ((3600 to 3600) to (7300 to 7300)),
+    "bot" to ((5000 to 1300) to (13300 to 3500)),
+    "support" to ((5400 to 1700) to (12900 to 3900)),
+)
+private const val MOCK_MAP_SIZE = 14800.0
 
 /** Part de les kills, assistències, morts i or de l'equip per a cada posició (top → suport). */
 private val KILL_SHARE = listOf(0.18, 0.2, 0.26, 0.32, 0.04)

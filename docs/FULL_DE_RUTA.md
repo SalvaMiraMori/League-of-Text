@@ -2,7 +2,7 @@
 
 Idees de funcionalitats que es poden fer amb les dades que ja dona l'API de GRID (Open Access), tant per al seguiment en directe com per a les partides acabades. Les consultes i els valors reals de GRID són a [`GRID_API.md`](GRID_API.md).
 
-> **Estat (9/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors), la 3 (gràfic d'or), la 4 (objectius secundaris, 5/12/2026), la 5 (ànima de drac, 9/12/2026), la 6 (valor del baró, 9/12/2026) i la part de jugadors de la 9 (resum de la partida). La resta són propostes (afegides el 4/12/2026: la 14 i la 15, subscripció a equips i competicions, i la 16, cronologia visual; el 5/12/2026, la [monetització](#monetització), que ha de ser sempre l'última tasca; el 9/12/2026, la 17 i la 18, widgets de pròxims partits i de partits en directe).
+> **Estat (9/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors), la 3 (gràfic d'or), la 4 (objectius secundaris, 5/12/2026), la 5 (ànima de drac, 9/12/2026), la 6 (valor del baró, 9/12/2026) i la part de jugadors de la 9 (resum de la partida). La resta són propostes (afegides el 4/12/2026: la 14 i la 15, subscripció a equips i competicions, i la 16, cronologia visual; el 5/12/2026, la [monetització](#monetització), que ha de ser sempre l'última tasca; el 9/12/2026, la 17 i la 18, widgets de pròxims partits i de partits en directe, i la 7 ampliada amb els objectius neutrals i la posició dels jugadors). La 7 (mapa) està investigada i implementada (9/12/2026): backend, partits importats i targeta «Mapa» a l'app; queden el buff del baró amb «Hand of Baron» i la comprovació en directe.
 
 ## Punt de partida
 
@@ -20,7 +20,7 @@ Llegenda d'esforç: **baix** (camp ja a la consulta, només desar-lo i mostrar-l
 | 4 | Objectius secundaris i «primers» ✅ | `objectives[]`, `completedFirst` | Baix |
 | 5 | Ànima de drac ✅ | `dragonTypes` (ja desat) | Baix |
 | 6 | Valor del baró ✅ | `baronPowerPlays[].value` | Baix |
-| 7 | Mapa d'estructures | `structures[]` | Mitjà |
+| 7 | Mapa: estructures, objectius neutrals i jugadors ✅ | `structures[]`, `nonPlayerCharacters[]`, `position` dels jugadors | Alt |
 | 8 | Preferències de notificació | — (app) | Mitjà |
 
 ### 1. Draft en directe
@@ -58,7 +58,7 @@ Per a cada jugador: `character.name`, kills/morts/assistències, `netWorth`, `in
 **Implementat (3/12/2026):**
 
 - **Backend:** la consulta de Series State demana també `netWorth`, `alive`, `currentHealth`, `maxHealth`, `experiencePoints`, `visionScore`, `kdaRatio`, `killParticipation` i `unitKills`. `grid.players_from_game()` en fa `players{blue[…], red[…]}`, i `Game.update_players()` ordena cada equip per posició amb la mateixa lògica que el draft. Es desa a `Games/{id}.players` a cada lectura i **a cada notificació** (`Notifications/{seq}.players`, l'estat d'aquella lectura), excepte la del draft i la d'inici.
-- **Per jugador:** `player`, `champion`, `image`, `role`, `kills`, `deaths`, `assists`, `level`, `gold` (`totalMoneyEarned`), `netWorth`, `items[{name, image}]`, `kda`, `killParticipation`, `visionScore`, `cs`, `alive`, `health`, `maxHealth` i `multikills{"2": n…}`.
+- **Per jugador:** `player`, `champion`, `image`, `role`, `kills`, `deaths`, `assists`, `level`, `gold` (`totalMoneyEarned`), `netWorth`, `items[{name, image}]`, `kda`, `killParticipation`, `visionScore`, `cs`, `alive`, `respawnIn` (des del 9/12/2026, vegeu el punt 7), `health`, `maxHealth` i `multikills{"2": n…}`.
 - **CS:** `unitKills` del jugador, `minion` + `neutralMinion` (com al joc; els guards no compten). Surt a la comparació detallada (sense CS per minut). Comprovat amb la final: ADC 9,6-11,7 CS/min, mid i top 7-9, suports 27-78 en total; el CS dels junglers és gairebé tot `neutralMinion`.
 - **Diferències (com a la retransmissió):** a la fila plegada hi ha el nom i, a sota, el K/M/A, i l'or total del jugador (en daurat) centrat verticalment i tocant al centre, tots dos en columnes d'amplada fixa i amb xifres monoespai perquè quedin alineats d'una fila a l'altra ; al mig, també centrada verticalment i sense el nom de la posició, la diferència d'or entre els dos jugadors en una pastilla amb una marca del color de l'equip que va davant, apuntant cap al seu costat. A la comparació detallada no hi ha etiquetes: els objectes van sols a la primera línia, i cada altre camp porta la seva icona als dos laterals de la línia, el valor de cada jugador al costat i, al mig, la mateixa diferència (nivell, or, or actual, CS, KDA, participació i visió); el valor del que va davant surt en negreta. Multikills i vida no tenen diferència.
 - **Nivell:** GRID no el dona; es calcula amb l'experiència i la taula de LoL (`grid.level_from_xp`: 280 XP per al nivell 2, cada nivell 100 més que l'anterior, 18 360 per al 18).
@@ -155,11 +155,94 @@ Amb els tipus de drac que ja es desen (`dragonTypes`) es pot calcular el punt d'
 - **Dades de demostració:** cada baró té un valor final (800-5.000) que creix durant els 3 minuts del buff, i en acabar surt la notificació (o abans del final de la partida).
 - **Tests:** `test_game.py` (valor a les estadístiques, notificació en acabar el buff i un sol cop, segon baró, abans del final, sense dades de GRID), `test_grid.py` (`baron_power_plays`) i `ParsingTest.kt` (`baronPowerPlay`, `powerPlayLabel`, tipus `baron_power_play`).
 
-### 7. Mapa d'estructures
+### 7. Mapa: estructures, objectius neutrals i jugadors
 
-`structures[]` dona torres, inhibidors i nexe amb el propietari (`side`) i si estan destruïts: minimapa esquemàtic amb el que queda dret.
+Un minimapa de la Clau de la Invocadora al detall de la partida amb tres capes: les estructures que queden dretes, els objectius neutrals i on és cada jugador.
 
-- **Cal comprovar-ho primer:** l'`id` de l'estructura és genèric. Per saber el carril de cada torre cal creuar-ho amb les plaques o amb `position` (provar-ho amb `worlds_final.json`).
+**Investigació (9/12/2026):** s'han revisat l'esquema de Series State (documentació de GRID) i les respostes ja desades de la final (`worlds_final.json`). La consulta per comprovar-ho en directe és `grid_explore.py map <sèrie>` (vegeu més avall).
+
+#### Què dona GRID (segur, comprovat a `worlds_final.json`)
+
+- **Estructures amb nom, no genèriques:** l'`id` diu el costat, el carril i el nivell: `blue-turret-top-1` (exterior), `-top-2` (interior), `-top-3` (de l'inhibidor), `blue-turret-base-1` i `-base-2` (les dues del nexe), `blue-inhibitor-top|mid|bot` i `blue-nexus`. En total 30 (22 torres, 6 inhibidors, 2 nexes). Porten `destroyed`, `currentHealth` i `maxHealth` (torre exterior 5.000, interior 3.600, de l'inhibidor 3.300; inhibidor 3.300, nexe 5.500). **La capa d'estructures es pot dibuixar ja, sense coordenades de GRID:** n'hi ha prou amb una taula fixa de posicions per id i, a més, es pot mostrar la vida de cada torre (barra de vida o plaques).
+- **Monstres amb nom:** els `nonPlayerCharacters` tenen `id` propis: `baron`, `riftHerald`, `elderDragon`, `infernalDrake`, `oceanDrake`, `cloudDrake`, `mountainDrake`, `hextechDrake`, `chemtechDrake`, `voidGrub1`-`3`, `riftScuttlerTop`, `riftScuttlerBot` i `thornboundAtakhan` (Atakhan). Els `type` (`ATierNPC`, `STierNPC`…) sí que són genèrics, però l'`id` ja diu quin monstre és. **La limitació «monstres indistingibles» no era certa.**
+- **Compte enrere de reaparició:** `respawnClock.currentSeconds` funciona: al final del primer joc, `baron` torna en 243 s i `elderDragon` en 177 s. Els que no tornen a sortir (el herald quan ja no torna, les larves, dracs elementals després de l'ànima) surten morts amb 0. **«Baró en 4:03», «Elder en 2:57» són fiables**, i també quin drac elemental és el pròxim (el que no és mort amb 0 o el que té el rellotge en marxa).
+
+#### Camps nous: comprovat amb `grid_explore.py map` (9/12/2026, quarta partida de la final)
+
+Open Access omple tots els camps de l'esquema que no s'havien demanat mai:
+
+| Camp | Resultat | Per a què |
+|---|---|---|
+| `position { x y }` | 30/30 estructures, 14/15 monstres (Atakhan no: no va sortir en aquella partida), 10/10 jugadors | Les tres capes del mapa |
+| `map { name bounds }` | `Summoner's Rift`, `min (0, −300)`, `max (15000, 14700)` | Escala: **unitats del joc**, origen a la base blava (nexe blau a (1572, 1678), vermell a (13243, 13235)) |
+| `respawnClock` dels jugadors | Segons per reaparèixer (Kiin, 61 s) | Jugadors morts en gris amb el compte enrere |
+| `respawnClock` de les estructures | Inhibidor destruït: torna en 280 s | Compte enrere dels inhibidors, sense haver-lo de comptar |
+| `statusEffects[] { name quantity clock }` | `Hand of Baron` als 5 jugadors amb el buff | Buff del baró **real i per jugador** (els morts el perden), en lloc dels 180 s fixos de `Game._start_buff` |
+| `abilities[] { name ready }` | `aurora-q`… `aurora-r`, cadascuna amb `ready` | **No es fa servir:** només diu si cada habilitat està disponible, sense temps de recàrrega, i un indicador de la R així no aporta prou (descartat el 9/12/2026). Tampoc hi ha encanteris d'invocador |
+| `forwardPercentage` | 12-45 % | Estadística de pressió (temps al camp contrari) |
+
+- **Conversió a píxels:** `px = (x − min.x) / (max.x − min.x) × amplada` i `py = (1 − (y − min.y) / (max.y − min.y)) × alçada`, amb els `bounds` de GRID (si no hi són, `0…15000` i `−300…14700`).
+- **Jugadors morts:** la posició és on han mort, no la font (Canyon, mort al fossat del baró, surt a (5012, 10883)). Al mapa, en gris al lloc on han mort amb el temps de reaparició.
+- **Monstres:** la posició és la del seu fossat (també quan són morts). Cada drac elemental té un punt lleugerament diferent, però tots són al fossat del drac.
+- **Encara per veure en directe:** que les posicions s'actualitzin a cada lectura (la prova és d'una sèrie acabada), quin nom té l'efecte de l'Elder i si `statusEffects.clock` porta el temps que queda.
+
+#### Disseny proposat
+
+- **Imatge:** el minimapa de Data Dragon (`img/map/map11.png`) o el de CommunityDragon (més nítid). A sobre, un `Canvas` de Compose amb les capes, amb la conversió de coordenades de dalt.
+- **Estructures:** icones de Riot del minimapa que ja fa servir l'app (`tower.png`, `inhibitor.png`, `nexus.png`), del color del propietari; destruïdes, apagades. Inhibidor destruït amb el compte enrere de reaparició.
+- **Monstres:** icona del baró / herald / Atakhan al fossat de dalt, del drac (amb l'element del pròxim) o l'Elder al de baix, larves i crancs. Viu: encès; mort: en gris amb «2:40».
+- **Jugadors:** icona del campió amb vora del color de l'equip. Morts, en gris al lloc on han mort amb el temps de reaparició.
+- **On va:** targeta plegable «Mapa» al resum de la partida, sota les estadístiques. En una partida acabada, l'estat final sense jugadors. Al detall de cada notificació, el mapa en aquell moment.
+- **Moviment:** les posicions arriben cada 10-15 s; els jugadors s'animen d'una posició a la següent (`animateOffsetAsState`) perquè no «saltin». No és el moviment real, i va 5 minuts per darrere.
+
+#### Dades al backend
+
+- **Consulta:** afegir a `SERIES_STATE` de `grid.py` `position` (jugadors, estructures, NPC), `respawnClock` (jugadors i estructures), `map { bounds }` i `statusEffects { name clock }` dels jugadors. Són uns 55 parells de coordenades per lectura: la resposta creix poc.
+- **Buff del baró:** amb `Hand of Baron` se sap quins jugadors el tenen i quan s'acaba de debò. `baronBuffUntil` podria passar a ser l'últim moment en què algun jugador de l'equip el porta.
+- **`Games/{id}.map`:** l'estat actual (estructures vives i vida, monstres amb `alive` i `respawnIn`, jugadors amb `x`, `y`, `alive`, `respawnIn`), sobreescrit a cada lectura. L'app ja escolta el document del joc.
+- **Notificacions:** cada notificació porta les posicions dels 10 jugadors i els monstres morts d'aquella lectura (`Notifications/{seq}.map`, menys d'1 KiB).
+- **Repetició (amb el punt 16):** si es vol arrossegar l'eix de temps i veure on era cadascú, una entrada per lectura a `Games/{id}/Frames` (unes 200-240 en una partida de 40 min), mai al document del joc.
+
+#### Consultes per minut a GRID
+
+- **Límits d'Open Access:** Series State, 180 peticions/minut en total i **6 per minut per sèrie**; Central Data, 20/minut. Els límits més alts (1.200 i 75 per sèrie) són només de l'accés comercial (Closed Platform): **amb Open Access no es poden augmentar**.
+- **Ara:** durant una partida, `UpdateGameState` fa 4 lectures per minut (als segons 0, 10, 20 i 30 de cada execució, `POLLS_PER_RUN = 4`, `POLL_INTERVAL_S = 10`) i cap altra Lambda consulta aquella sèrie. És a dir, forats de 10, 10, 10 i **30 s**. El límit total no preocupa: 180/minut dona per a 45 sèries alhora a 4/minut.
+- **Recomanació: no cal més quota, però sí repartir-la millor.** Per al mapa el que fa mal és el forat de 30 s. Passar a **5 lectures cada 12 s** (0, 12, 24, 36, 48) deixa totes les lectures igual d'espaiades i encara guarda una petició de marge per sota del límit de 6 (reintents de `Retry`, o dues execucions que se solapen si EventBridge en retarda una). 6 lectures (cada 10 s) arribaria al límit i qualsevol reintent donaria un HTTP 429.
+- **Canvis que caldria fer:** `POLLS_PER_RUN = 5`, `POLL_INTERVAL_S = 12`, el `Timeout` de la Lambda de 50 a 59 s, i tallar el bucle si ja han passat ~50 s des de l'inici (perquè una resposta lenta de GRID no faci que l'execució se solapi amb la següent). `Game._record_gold()` no canvia (un punt per minut).
+- **Si en el futur hi ha accés comercial:** amb 75 per sèrie es podria llegir cada segon, però llavors seria millor Series Events (WebSocket), que dona cada esdeveniment amb hora exacta.
+
+#### Limitacions
+
+- **No és un minimapa en directe:** una lectura cada 12-15 s i 5 minuts de retard.
+- **Posicions en directe:** confirmades en una sèrie acabada; falta veure-les canviar lectura a lectura.
+- **Ubicació dels jugadors morts (pendent, issue a GitHub):** GRID dona la posició on han mort. De moment l'app no els dibuixa al mapa (el temps de reaparició surt a la seva fila de «Draft i jugadors»). Cal comprovar en directe què dona GRID mentre són morts i decidir si es mostren on han mort, a la font o no es mostren.
+- **Mode sense spoilers:** el mapa revela qui va guanyant (torres i inhibidors), així que s'amaga com la resta de detalls.
+
+#### Implementat (9/12/2026)
+
+Els tres primers passos de l'ordre d'implementació, a la branca `mapa` (feta a partir de `valor-del-baro`).
+
+- **Consulta (`grid.py`):** `SERIES_STATE_QUERY` demana ara `map { bounds }`, `structures` (amb `position` i `respawnClock`), `nonPlayerCharacters` (`id`, `alive`, `position`, `respawnClock`) i, per a cada jugador, `position` i `respawnClock` (dins de `GamePlayerStateLol`).
+- **`grid.map_from_game()`:** converteix la lectura en `map{bounds{minX, minY, maxX, maxY}, structures[{id, type, side, x, y, destroyed, health, maxHealth, respawnIn?}], monsters[{id, x, y, alive, respawnIn?}], players[{playerId, side, x, y, alive, respawnIn?}]}`. Coordenades enteres en unitats del joc; `type` és `tower`, `inhibitor` o `nexus` (el `fortifier` i el `base` de GRID); `respawnIn` només si és més de 0. Els que no tenen posició (Atakhan quan no ha sortit) no hi són, i si cap element en té, `None`. Sense `bounds` (o amb uns d'impossibles), els de la Clau de la Invocadora (`DEFAULT_MAP_BOUNDS`). Els jugadors només porten l'id: el campió surt de `players`, que ja és al mateix document. `game_to_window()` l'afegeix a la finestra com a `map`.
+- **`Game.update_map()`:** es crida a cada lectura abans de `update()` (com `update_players()`), de manera que les notificacions d'una lectura porten el mapa d'aquella lectura. Una lectura sense posicions no esborra l'últim mapa. Es desa a `Games/{id}.map`, a l'`engine` (per recuperar-lo a l'execució següent) i a cada notificació (`Notifications/{seq}.map`), excepte la del draft i la d'inici (`NO_PLAYERS_EVENTS`). Uns 4 KiB per notificació.
+- **5 lectures cada 12 s:** `POLLS_PER_RUN = 5` i `POLL_INTERVAL_S = 12` (0, 12, 24, 36 i 48 s). `_poll_grid()` no comença cap lectura més tard de `POLL_BUDGET_S = 50` s des de l'inici de l'execució (si GRID ha tardat a respondre, la que falta la fa el minut següent), i la Lambda `UpdateGameState` té ara un `Timeout` de 59 s (abans, el de 50 s per defecte). La consulta del guanyador reaprofita l'última lectura (`STATE_CACHE_S`).
+- **Partits importats:** no ha calgut tocar `import_grid_series.py`: fa servir la mateixa consulta i `Game.start()`, que ja desa el mapa. El joc té l'estat final (estructures i monstres) i la notificació de final de partida el porta. Cal tornar-lo a executar perquè els partits ja importats el tinguin.
+- **App, model (`Models.kt`):** `GameMap` (`MapBounds`, `MapStructure`, `MapMonster`, `MapPlayer`) a `Game.map` i a `GameEvent.map`, i `PlayerStats.playerId` (per relacionar cada jugador amb la seva posició). `MapBounds.fraction()` passa de coordenades del joc a la posició a la imatge (0-1; la `y` del joc creix cap amunt). `GameMap.visibleMonsters()` tria un monstre per fossat: al del baró, les larves mentre en queda alguna, el herald o el baró si són vius i, si no n'hi ha cap de viu, el que torna a sortir (primer el baró) amb el compte enrere; al del drac, l'Elder o el drac elemental viu i, si no, el que té el rellotge en marxa (el pròxim drac). Atakhan i els crancs, si són vius o han de tornar. Els que ja no tornaran no surten. `FirestoreParsers.gameMap()` llegeix el camp.
+- **App, targeta «Mapa» (`MapSection.kt`):** secció plegable (tocant la capçalera) al resum de la partida, sota «Draft i jugadors», i al detall de cada notificació (més petita). La imatge és el minimapa de Data Dragon (`img/map/map11.png`) de la mateixa versió que les icones dels campions. A sobre:
+  - **Estructures:** les icones de Riot del minimapa (`tower.png`, `inhibitor.png`, `nexus.png`) dins un cercle del color del propietari; les caigudes, apagades. L'inhibidor caigut porta a sota el temps que falta perquè torni («4:40»).
+  - **Monstres:** els de `visibleMonsters()`, amb les icones de Riot (baró, herald, larves, i el drac de l'element o l'Elder de `DragonImage`); el cranc i Atakhan, amb icones de Material. Els que no són vius, en gris amb el compte enrere. Les larves porten el nombre de vives.
+  - **Jugadors:** la icona del campió amb una vora del color de l'equip. Llisquen d'una posició a la següent en 10 s (`PLAYER_MOVE_MILLIS`, una mica menys que el temps entre lectures). **Els morts no surten al mapa** (9/12/2026): GRID dona la posició on han mort i encara s'ha de decidir on mostrar-los (vegeu les limitacions). En reaparèixer, tornen a sortir sense lliscar des d'on van morir.
+  - **Temps de reaparició a «Draft i jugadors»:** el backend afegeix a cada jugador `respawnIn` (segons, de `respawnClock`; 0 si és viu) i, en directe, la fila d'un jugador mort mostra el temps que li falta («0:23», en vermell) sobre la icona del campió, a l'altra cantonada de baix que el nivell (`ChampionWithLevel`).
+  - **Bombolla en tocar una icona (`NamedIcon`):** «Torre (dalt)», «Inhibidor destruït (mig) · torna en 4:40», «Baró Nashor · torna en 2:40», «Canyon · Lee Sin».
+  - **Partida acabada:** l'estat final sense jugadors. A la notificació de final de partida, igual.
+- **Dades de demostració:** el mock genera un mapa coherent amb la seva cronologia: estructures caigudes segons les torres i els inhibidors de cada equip (exterior, interior i de l'inhibidor de cada carril), monstres segons quan s'han matat i jugadors anant i venint pel seu carril (el vermell en mirall). Les posicions de les estructures són les de GRID.
+- **Tests:** `test_grid.py` (`map_from_game`, límits per defecte, sense posicions, camps de la consulta), `test_game.py` (mapa al joc i a les notificacions, una lectura sense posicions no l'esborra, persistència), `test_handlers_flow.py` (el mapa arriba al joc i a la notificació en el flux complet; el límit de temps de les lectures), `test_backfill.py` (mapa final dels partits importats) i `ParsingTest.kt` (lectura del camp, `fraction`, `visibleMonsters`, `structureLane`, `ddragonVersion`).
+- **Sense compilar:** l'app no s'ha pogut compilar a l'entorn on s'ha fet (sense SDK d'Android): cal compilar-la i passar els tests a Android Studio.
+
+#### Pròxim pas
+
+4. **Buff del baró amb `Hand of Baron`** (opcional, millora el punt 6).
+5. **En directe:** comprovar-ho amb el Loopfeed d'Open Access (sèries de prova en bucle) o al pròxim torneig: que les posicions canviïn a cada lectura i com queda el moviment.
 
 ### 8. Preferències de notificació
 
@@ -329,9 +412,10 @@ Disseny complet a [`MODEL_DE_NEGOCI.md`](MODEL_DE_NEGOCI.md).
 
 - **Sense esdeveniments amb hora exacta:** no hi ha Series Events. El moment de cada kill o drac només es coneix amb la precisió de la lectura (uns 15 s) i amb 5 min de retard.
 - **Sèries importades sense cronologia:** Series State només dona l'estat actual. Les sèries importades un cop acabades només tenen l'estat final, sense gràfic d'or ni cronologia. Això només existirà per a les partides que el backend segueixi en directe.
-- **Monstres indistingibles:** `nonPlayerCharacters` té `respawnClock`, però els tipus són genèrics (`ATierNPC`, `STierNPC`…). Un comptador de «pròxim baró en X» no és fiable.
+- **~~Monstres indistingibles~~ (corregit el 9/12/2026):** els `type` dels `nonPlayerCharacters` són genèrics, però l'`id` diu quin monstre és (`baron`, `elderDragon`, `oceanDrake`…) i `respawnClock` funciona: el compte enrere «pròxim baró» és fiable (punt 7).
+- **6 lectures per minut i sèrie:** el límit de Series State per sèrie no es pot augmentar amb Open Access (vegeu el punt 7).
 - **Sense retransmissions ni VOD:** `streams` arriba buit.
-- **Sense posicions:** `players[].roles` arriba buit.
+- **Sense rol:** `players[].roles` arriba buit (no se sap qui és top, jungla…; es dedueix amb `positions.py`).
 
 ## Prioritat proposada
 

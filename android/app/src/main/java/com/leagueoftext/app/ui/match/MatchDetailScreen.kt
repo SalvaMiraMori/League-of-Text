@@ -503,6 +503,11 @@ private fun GameDetailsCard(
             HorizontalDivider(color = RiotColors.Divider, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
             DraftAndPlayersSection(draft, players, live = game.state != GameState.COMPLETED, stateKey = "game-${game.id}")
         }
+        // Minimapa (només GRID): en directe, l'última lectura; acabada, l'estat final sense jugadors.
+        game.map?.let { map ->
+            HorizontalDivider(color = RiotColors.Divider, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
+            MapSection(map, players, showPlayers = game.state != GameState.COMPLETED, stateKey = "map-${game.id}")
+        }
     }
 }
 
@@ -1087,6 +1092,17 @@ private fun EventStatsCard(
                 live = event.type != EventType.GAME_END,
                 stateKey = "event-${event.id}",
                 horizontalPadding = 12.dp,
+            )
+        }
+        // Minimapa en el moment de la notificació. El de final de partida, sense jugadors.
+        event.map?.let { map ->
+            HorizontalDivider(color = RiotColors.Divider, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+            MapSection(
+                map = map,
+                players = event.players,
+                showPlayers = event.type != EventType.GAME_END,
+                stateKey = "event-map-${event.id}",
+                compact = true,
             )
         }
     }

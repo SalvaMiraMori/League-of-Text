@@ -13,10 +13,13 @@ entre ``ScheduledMatches``, ``LiveMatches`` i ``CompletedMatches``)::
             draft{patch, complete, blue{teamId, bans[{champion, image}], picks[{champion, image, player, role}]}, red{...}, actions[...]}
             players{blue[...], red[...]}: per posició, {playerId, player, champion, image, role, kills, deaths,
                 assists, level, gold, netWorth, items[{name, image}], kda, killParticipation, visionScore, cs,
-                alive, health, maxHealth, multikills{"2": n…}}   (només GRID)
+                alive, respawnIn, health, maxHealth, multikills{"2": n…}}   (només GRID)
             goldTimeline[{seconds, blue, red}]: or de cada equip un cop per minut (gràfic d'or)
+            map{bounds{minX, minY, maxX, maxY}, structures[{id, type, side, x, y, destroyed, health, maxHealth,
+                respawnIn?}], monsters[{id, x, y, alive, respawnIn?}], players[{playerId, side, x, y, alive,
+                respawnIn?}]}: minimapa de l'última lectura, en unitats del joc   (només GRID)
             engine: estat intern del backend (Game.to_dict)
-            Notifications/{seq}: type, text, playingTime, side, stats{...}, players{...} (en aquell moment)
+            Notifications/{seq}: type, text, playingTime, side, stats{...}, players{...}, map{...} (en aquell moment)
 
     Players/{gridPlayerId}: name, role (top | jungle | mid | bot | support)   (per ordenar el draft)
 
@@ -216,6 +219,7 @@ def save_game(game: Game, events: list[GameEvent]) -> None:
             "draft": game.draft,
             "players": game.players,
             "goldTimeline": game.gold_timeline,
+            "map": game.map,
             "engine": game.to_dict(),
             "updatedAt": firestore.SERVER_TIMESTAMP,
         },

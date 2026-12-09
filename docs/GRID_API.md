@@ -29,6 +29,8 @@ Les URL amb `api-op` són les d'Open Access; les d'accés comercial són `api.gr
 
 Si es supera, l'API respon que cal esperar. `grid_explore.py` ja espaia les peticions.
 
+**No es poden augmentar amb Open Access:** els límits més alts (Series State 1.200/minut i 75 per sèrie, Central Data 40/minut) són de l'accés comercial (Closed Platform). El backend fa 5 lectures per minut i sèrie durant una partida (segons 0, 12, 24, 36 i 48 de cada execució d'`UpdateGameState`, des del 9/12/2026; abans 4 cada 10 s, amb un forat de 30 s): igual d'espaiades i amb una petició de marge per sota del límit de 6 (vegeu [`FULL_DE_RUTA.md`](FULL_DE_RUTA.md#7-mapa-estructures-objectius-neutrals-i-jugadors)).
+
 ### On va la clau
 
 Igual que la resta de credencials del projecte, **mai al repositori ni a l'app Android**:
@@ -342,6 +344,7 @@ Implementat a `grid.players_from_game()` i `Game.update_players()`: es desa a `G
 | `killParticipation` | Participació | Percentatge (0-100) amb decimals: 78.947… |
 | `visionScore` | Visió | Amb decimals: 42.624… |
 | `alive`, `currentHealth`, `maxHealth` | Viu/mort i vida (només en directe) | Al final de la partida, els de l'equip perdedor surten morts amb vida 0 |
+| `respawnClock.currentSeconds` | Temps per reaparèixer (només en directe, si és mort) | `respawnIn` a Firestore; surt al costat del nivell a «Draft i jugadors» |
 | `multikills[]` | Multikills (només en directe) | |
 | `damageDealt` | — | **No es fa servir:** inclou monstres i estructures (Canyon 381k, Chovy 224k) |
 
@@ -389,7 +392,26 @@ Worlds
 
 - `type`: `tower`, `fortifier` (inhibidor) i `base` (nexe).
 - `side` és el **propietari** de l'estructura (`blue` / `red`), no qui l'ha destruïda. `destroyed: true` + `side: red` vol dir que l'ha destruïda el blau.
-- Per saber quina torre ha caigut (carril i posició), cal creuar-ho amb l'`objective` o amb `position`; l'`id` de l'estructura és genèric.
+- **L'`id` diu quina estructura és** (comprovat el 9/12/2026): `blue-turret-top-1` (exterior), `-top-2` (interior), `-top-3` (de l'inhibidor), `blue-turret-base-1` i `-base-2` (nexe), `blue-inhibitor-top|mid|bot`, `blue-nexus`; el mateix amb `red-`. 30 estructures per partida.
+- `maxHealth`: torre exterior 5.000, interior 3.600, de l'inhibidor i del nexe 3.300, inhibidor 3.300, nexe 5.500. `currentHealth` és la vida en aquell moment.
+- `position { x y }` (comprovat el 9/12/2026 amb `grid_explore.py map`): unitats del joc, origen a la base blava. `blue-turret-top-1` (981, 10441), `red-turret-top-1` (4318, 13875), `blue-nexus` (1572, 1678), `red-nexus` (13243, 13235).
+- `respawnClock.currentSeconds`: un inhibidor destruït diu quan torna (280 s).
+
+### Mapa i jugadors (camps per al minimapa)
+
+Comprovat el 9/12/2026 amb `grid_explore.py map 3012986` (quarta partida de la final):
+
+| Camp | Valor real |
+|---|---|
+| `games[].map` | `name: Summoner's Rift`, `bounds: min (0, −300), max (15000, 14700)` |
+| `players[].position` | 10/10 jugadors. Els morts surten on han mort, no a la font |
+| `nonPlayerCharacters[].position` | 14/15 (Atakhan sense posició quan no ha sortit). Cada monstre al seu fossat |
+| `players[].respawnClock.currentSeconds` | Segons per reaparèixer si és mort (61, 11, 4…) |
+| `players[].statusEffects[].name` | `Hand of Baron` als jugadors amb el buff del baró |
+| `players[].abilities[]` | `{id: "aurora-r", ready: false}`: Q, W, E i R; sense encanteris d'invocador. Només `ready`: no hi ha temps de recàrrega |
+| `players[].forwardPercentage` | Percentatge del temps al camp contrari (12-45) |
+
+Implementat a `grid.map_from_game()` i `Game.update_map()`: es desa a `Games/{id}.map` i a cada notificació (vegeu [`FULL_DE_RUTA.md`](FULL_DE_RUTA.md#7-mapa-estructures-objectius-neutrals-i-jugadors)). `abilities`, `statusEffects` i `forwardPercentage` no es demanen al backend.
 
 ### Altres camps
 
@@ -399,7 +421,9 @@ Worlds
 | `teams[].firstKill` | `true` a l'equip que ha fet la primera sang |
 | `multikills[]` | `{numberOfKills: 2, count: 3}` = 3 dobles. Només hi surten les multikills que han passat. |
 | `unitKills[].unitName` | `minion`, `neutralMinion`, `ward` (no inclou dracs ni baró: per a això, `objectives`) |
-| `nonPlayerCharacters[].type` | `ATierNPC`, `BTierNPC`, `STierNPC` (genèrics, **no serveixen** per distingir monstres) |
+| `nonPlayerCharacters[].type` | `ATierNPC`, `BTierNPC`, `STierNPC` (genèrics) |
+| `nonPlayerCharacters[].id` | **Diu quin monstre és:** `baron`, `riftHerald`, `elderDragon`, `infernalDrake`, `oceanDrake`, `cloudDrake`, `mountainDrake`, `hextechDrake`, `chemtechDrake`, `voidGrub1`-`3`, `riftScuttlerTop`, `riftScuttlerBot`, `thornboundAtakhan` |
+| `nonPlayerCharacters[].respawnClock.currentSeconds` | Segons per tornar a sortir (al final del primer joc de la final: `baron` 243, `elderDragon` 177). 0 si és viu o no tornarà a sortir |
 | `draftActions[]` | 20 per partida. `type`: `ban` / `pick`; `drafter.type`: `team` (l'`id` és el de l'equip); `draftable.type`: `character`, `name`: nom del campió |
 | `players[].character.name` | Nom del campió (`Olaf`) |
 | `players[].roles` | **Buit**: GRID no dona la posició (top, jungla…). Es dedueix dels objectes (vegeu [Draft](#draft)). |
@@ -424,6 +448,8 @@ python scripts/grid_explore.py detail <id de la final> --out worlds_final.json
 python scripts/grid_explore.py fields GamePlayerStateLol   # camps que es poden demanar d'un jugador
 python scripts/grid_explore.py cs <id d'una sèrie>         # minions (CS) per jugador, si GRID els dona
 ```
+
+Per al minimapa, `python scripts/grid_explore.py map <sèrie> --out mapa.json` demana els camps de l'esquema que encara no es fan servir: `position` de jugadors, estructures i monstres, `map.bounds`, `respawnClock` de jugadors i estructures, `abilities`, `statusEffects` i `forwardPercentage`, i diu quants arriben plens. Amb la final, arriben tots plens (vegeu [Mapa i jugadors](#mapa-i-jugadors-camps-per-al-minimapa)).
 
 Comprovat el 20/11/2026: `series` retorna les 46 sèries de Worlds, Series State funciona per a LoL amb la clau d'Open Access i tots els camps de les consultes existeixen. Els únics que surten buits són `streams` i `players[].roles`.
 
@@ -459,7 +485,7 @@ Implementada a `backend/src/leagueoftext/grid.py` (versió 2.2). La font de dade
 | `GetScheduledMatches` | `iter_schedule_events()` | `allSeries` (des de fa 1 dia fins a l'horitzó), cada 6 h |
 | `MatchIsLive` | `get_live_event(id)` | `seriesState`: `started` i no `finished`; després `series(id)` per als equips |
 | `GameIsLive` | `get_game_window(id)` | `seriesState`: el joc amb aquest `sequenceNumber` ha començat |
-| `UpdateGameState` | `get_game_window(id, previous_frame=…)` | `seriesState` 4 vegades per execució, cada 10 s |
+| `UpdateGameState` | `get_game_window(id, previous_frame=…)` | `seriesState` 5 vegades per execució, cada 12 s (cap lectura passats 50 s) |
 | `UpdateGameState` | `find_game_winner()` | `games[].teams[].won` (reaprofita l'última lectura) |
 
 Decisions:
@@ -473,7 +499,7 @@ Decisions:
 Diferències amb l'API de LoL Esports:
 
 - **Retard de 5 minuts** a les dades en directe d'Open Access.
-- **4 lectures per minut** com a molt (el límit és 6 per sèrie). Si en una lectura han passat diverses coses, es notifiquen totes de cop.
+- **5 lectures per minut** com a molt (el límit és 6 per sèrie). Si en una lectura han passat diverses coses, es notifiquen totes de cop.
 - **Inici tardà**: si `GameIsLive` veu el joc quan ja fa estona que ha començat, `Game.start` compara el primer fotograma amb un joc a zero i anuncia el que s'havia perdut. Les kills es donen totals per jugador; la primera sang i la primera torre només s'atribueixen si GRID diu qui les va fer (`firstKill`, `completedFirst`). Si s'havien perdut més de 5 esdeveniments, no s'envien un per un: l'avís d'inici diu «… is already in progress (25:00).» i porta les estadístiques.
 - **Lligues**: de moment Open Access només té Worlds 2026. Quan s'afegeixin la LCK, la LEC… cal comprovar que els noms dels tornejos comencen pel de la lliga.
 

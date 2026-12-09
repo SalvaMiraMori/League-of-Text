@@ -1,6 +1,6 @@
 """Importació de partits ja jugats des de l'estat final de GRID."""
 import pytest
-from test_grid import BLG, GEN, game_state, series, state
+from test_grid import BLG, GEN, game_state, series, state, with_map
 
 from leagueoftext import backfill, store
 
@@ -30,6 +30,17 @@ def test_builds_completed_match_with_games_and_timeline():
     ]
     assert first.events[0].stats["blue"]["kills"] == 0  # l'inici, a zero
     assert "Knockouts" in backfill.summary(item) and "GEN  2 - 1  BLG" in backfill.summary(item)
+
+
+def test_imported_game_keeps_the_final_map():
+    s, st = finished_series(GEN)
+    st["games"][0] = with_map(st["games"][0])
+    first = backfill.build_completed_match(s, st).games[0]
+    assert first.game.map["structures"][1] == {
+        "id": "red-inhibitor-mid", "type": "inhibitor", "side": "red", "x": 11593, "y": 11669,
+        "destroyed": True, "health": 0, "maxHealth": 3300, "respawnIn": 280}
+    start, end = first.events
+    assert start.map is None and end.map == first.game.map  # el final porta el mapa final
 
 
 def test_bo1_has_no_game_number():
