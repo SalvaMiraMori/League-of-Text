@@ -284,7 +284,8 @@ private data class Counts(
     val towers: Int = 0,
     val inhibitors: Int = 0,
     val barons: Int = 0,
-    val dragons: Int = 0,
+    /** Dracs per ordre, com `dragonTypes` del backend («ocean», «cloud»… i «elder»). */
+    val dragonTypes: List<String> = emptyList(),
     val voidGrubs: Int = 0,
     val plates: Int = 0,
     /** Temps de joc en què s'acaben els buffs del baró i de l'Elder (0: cap). */
@@ -293,11 +294,12 @@ private data class Counts(
 ) {
     fun toStats(seconds: Int) = TeamStats(
         kills = kills,
-        gold = 2_500 + seconds * 31 + kills * 300 + towers * 550 + inhibitors * 250 + barons * 1_200 + dragons * 150,
+        gold = 2_500 + seconds * 31 + kills * 300 + towers * 550 + inhibitors * 250 + barons * 1_200 + dragonTypes.size * 150,
         towers = towers,
         inhibitors = inhibitors,
         barons = barons,
-        dragons = dragons,
+        dragons = dragonTypes.size,
+        dragonTypes = dragonTypes,
         voidGrubs = voidGrubs,
         plates = plates,
         baronBuffUntil = baronUntil,
@@ -413,23 +415,33 @@ private class MockTimeline(
             }
 
             // Dracs i baró (del segon 25 al 45). En un minut amb buffs forçats, el baró del blau
-            // i l'Elder del vermell substitueixen els objectius d'aquell minut.
+            // i l'Elder del vermell substitueixen els objectius d'aquell minut. L'Elder només surt
+            // quan algú té l'ànima (com al joc): en aquestes partides, el vermell fa tots els dracs
+            // i té l'ànima abans del primer minut forçat (el quart drac cau al minut 23).
             val objectiveTime = t0 + 25 + rnd.nextInt(20)
             if (forcedBuffs(minute)) {
                 update(true) { it.copy(barons = it.barons + 1, baronUntil = t0 + 30 + 180) }
                 emit(t0 + 30, "baron", "${name(true)} killed Baron Nashor!", true)
-                update(false) { it.copy(elderUntil = t0 + 35 + 150) }
-                emit(t0 + 35, "elder", "${name(false)} killed the Elder Dragon!", false)
+                if (soulTaken) {
+                    update(false) { it.copy(elderUntil = t0 + 35 + 150, dragonTypes = it.dragonTypes + ELDER_DRAGON) }
+                    emit(t0 + 35, "elder", "${name(false)} killed the Elder Dragon!", false)
+                    nextElder = t0 + 6 * 60
+                }
                 nextBaron = t0 + 6 * 60
-                nextElder = t0 + 6 * 60
             } else if (!soulTaken && t0 >= nextDragon) {
-                val blueSide = rnd.nextDouble() < pBlue
+                val blueSide = if (firstBuffMinute != null) false else rnd.nextDouble() < pBlue
                 val drake = drakes[dragonsTaken.coerceAtMost(2)]
                 dragonsTaken++
                 nextDragon = t0 + 5 * 60 + 30
-                update(blueSide) { it.copy(dragons = it.dragons + 1) }
-                emit(objectiveTime, "dragon", "${name(blueSide)} killed a $drake dragon.", blueSide)
-                if ((if (blueSide) b else r).dragons == 4) {
+                update(blueSide) { it.copy(dragonTypes = it.dragonTypes + drake) }
+                val article = if (drake.first() in "aeiou") "an" else "a"
+                emit(objectiveTime, "dragon", "${name(blueSide)} killed $article $drake dragon.", blueSide)
+                // Els tres primers dracs són d'elements diferents i, a partir del tercer, tots són
+                // de l'element de l'ànima (com al joc).
+                val elementals = (if (blueSide) b else r).dragonTypes.count { it != ELDER_DRAGON }
+                if (elementals == SOUL_DRAGONS - 1) {
+                    emit(objectiveTime, "soul_point", "${name(blueSide)} reached soul point ($drake soul).", blueSide)
+                } else if (elementals == SOUL_DRAGONS) {
                     soulTaken = true
                     nextElder = t0 + 6 * 60
                     emit(objectiveTime, "soul", "${name(blueSide)} got the $drake soul!", blueSide)
@@ -437,7 +449,7 @@ private class MockTimeline(
             } else if (t0 >= nextElder) {
                 val blueSide = rnd.nextDouble() < pBlue
                 nextElder = t0 + 6 * 60
-                update(blueSide) { it.copy(elderUntil = objectiveTime + 150) }
+                update(blueSide) { it.copy(elderUntil = objectiveTime + 150, dragonTypes = it.dragonTypes + ELDER_DRAGON) }
                 emit(objectiveTime, "elder", "${name(blueSide)} killed the Elder Dragon!", blueSide)
             }
             if (t0 >= nextBaron && rnd.nextDouble() < 0.35) {
@@ -501,7 +513,7 @@ private class MockTimeline(
 
     private companion object {
         const val MAX_SECONDS = 60 * 60
-        val DRAGONS = listOf("Infernal", "Mountain", "Ocean", "Cloud", "Hextech", "Chemtech")
+        val DRAGONS = listOf("infernal", "mountain", "ocean", "cloud", "hextech", "chemtech")
     }
 }
 

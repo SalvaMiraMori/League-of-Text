@@ -308,26 +308,27 @@ def test_game_with_grid_frames_pause_dragons_and_soul():
     game = Game.start("3012986", "3012986-1", window_at(game_state(clock=60), "2026-11-14T19:55:00.000Z"), 1, codes)
     game.drain_events()
 
-    drakes = {"slayCloudDrake": 2, "slayOceanDrake": 1}
+    drakes = {"slayInfernalDrake": 1, "slayOceanDrake": 1, "slayCloudDrake": 1}
     g = game_state(clock=1200, blue_objectives=drakes)
     game.update(window_at(g, "2026-11-14T20:15:00.000Z", game.last_frame)["frames"][0])
     g = game_state(clock=1250, paused=True, blue_objectives=drakes)
     game.update(window_at(g, "2026-11-14T20:16:00.000Z", game.last_frame)["frames"][0])
     g = game_state(clock=1250, blue_objectives=drakes)
     game.update(window_at(g, "2026-11-14T20:20:00.000Z", game.last_frame)["frames"][0])
-    g = game_state(clock=1500, blue_objectives={**drakes, "slayOceanDrake": 2})
+    g = game_state(clock=1500, blue_objectives={**drakes, "slayCloudDrake": 2})
     game.update(window_at(g, "2026-11-14T20:25:00.000Z", game.last_frame)["frames"][0])
 
     texts = [e.text for e in game.drain_events()]
     # Dracs nous en una mateixa lectura: ordre fix (DRAGON_ORDER); els ja coneguts no es mouen.
     assert texts == [
-        "GEN killed a ocean dragon.",
+        "GEN killed an infernal dragon.",
+        "GEN killed an ocean dragon.",
         "GEN killed a cloud dragon.",
-        "GEN killed a cloud dragon.",
+        "GEN reached soul point (cloud soul).",
         "The game has been paused!",
         "The game has been unpaused!\nTime paused: 04:00",
-        "GEN killed a ocean dragon.",
-        "GEN got the ocean soul!",
+        "GEN killed a cloud dragon.",
+        "GEN got the cloud soul!",
     ]
     assert game.playing_seconds == 1500
 

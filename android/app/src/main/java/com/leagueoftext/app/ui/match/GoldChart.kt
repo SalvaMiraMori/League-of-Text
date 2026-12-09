@@ -69,6 +69,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import coil.request.ImageRequest
 import com.leagueoftext.app.R
 import com.leagueoftext.app.data.EventSide
 import com.leagueoftext.app.data.GOLD_KILL_TYPES
@@ -193,7 +197,19 @@ private fun GoldCanvas(
     val measurer = rememberTextMeasurer()
     val currentOnSwipe by rememberUpdatedState(onSwipe)
     // Mateixes icones que a la cronologia (la llista de tipus és fixa: l'ordre de les crides no canvia).
-    val painters = GOLD_MARKER_TYPES.associateWith { rememberVectorPainter(it.icon()) }
+    // Els dracs, amb el símbol del seu element (vegeu markerIcon).
+    val painters = (GOLD_MARKER_TYPES.map { it.icon() } + DragonKind.entries.map { it.glyph })
+        .distinct()
+        .associateWith { rememberVectorPainter(it) }
+    // Icones de Riot dels objectius (dracs, baró, torres, inhibidors); mentre no s'han baixat (o si
+    // fallen), la icona de Material del color de l'equip.
+    // Mida fixa: el painter no es dibuixa fins que la imatge ha arribat, i sense mida Coil l'esperaria.
+    val context = LocalContext.current
+    val riotPainters = RiotIcons.CHART.distinct().associateWith { url ->
+        rememberAsyncImagePainter(
+            remember(url) { ImageRequest.Builder(context).data(url).size(RIOT_ICON_PX).build() },
+        )
+    }
     val labelStyle = TextStyle(fontSize = 10.sp, color = RiotColors.TextTertiary)
     val hasMarkers = markers.isNotEmpty()
     val totalHeight = chartTop(hasMarkers) + chartHeight + AXIS_HEIGHT + if (hasMarkers) MARKER_ROW + 4.dp else 0.dp
@@ -341,12 +357,22 @@ private fun GoldCanvas(
             val slots = markerSlots(markers, start, end, size.width, chartHeight)
                 .sortedBy { if (it.marker.type in GOLD_KILL_TYPES) 0 else 1 }
             for (slot in slots) {
-                val painter = painters[slot.marker.type] ?: continue
+                val painter = painters[markerIcon(slot.marker.type, slot.marker.text)] ?: continue
                 val color = if (slot.marker.side == EventSide.BLUE) RiotColors.BlueSide else RiotColors.RedSide
                 val iconSize = (if (slot.marker.type in GOLD_KILL_TYPES) KILL_ICON else MARKER_ICON).toPx()
                 val center = Offset(slot.centerX, slot.top + rowCenter)
                 if (slot.marker in selected) {
                     drawCircle(color.copy(alpha = 0.25f), radius = MARKER_ICON.toPx() * 0.75f, center = center)
+                }
+                val riotPainter = eventIconUrl(slot.marker.type, slot.marker.text)?.let { riotPainters[it] }
+                if (riotPainter != null && riotPainter.state is AsyncImagePainter.State.Success) {
+                    // En color, amb un cercle suau del color de l'equip al darrere (el de la icona tocada ja hi és).
+                    if (slot.marker !in selected) drawCircle(color.copy(alpha = 0.18f), radius = iconSize * 0.62f, center = center)
+                    val riotSize = iconSize * 1.15f
+                    translate(left = center.x - riotSize / 2, top = center.y - riotSize / 2) {
+                        with(riotPainter) { draw(Size(riotSize, riotSize)) }
+                    }
+                    continue
                 }
                 translate(left = center.x - iconSize / 2, top = center.y - iconSize / 2) {
                     with(painter) { draw(Size(iconSize, iconSize), colorFilter = ColorFilter.tint(color)) }
@@ -498,3 +524,6 @@ internal fun goldScale(maxDiff: Int): Int {
     }
     return maxOf(1_000, ceil(maxDiff.toDouble() / step).toInt() * step)
 }
+
+/** Mida (px) a què es baixen les icones de Riot dels objectius per al gràfic. */
+private const val RIOT_ICON_PX = 96

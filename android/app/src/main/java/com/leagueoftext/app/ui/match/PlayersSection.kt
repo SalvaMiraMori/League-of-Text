@@ -23,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Agriculture
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Visibility
@@ -298,12 +297,16 @@ private fun MatchupDetails(blue: PlayerStats?, red: PlayerStats?, live: Boolean,
         // Objectes, sense icona ni etiqueta: les icones dels objectes ja diuen què són.
         ItemsRow(blue, red, padding, if (compact) 18.dp else 20.dp)
         DiffRow(Icons.AutoMirrored.Filled.TrendingUp, R.string.player_level, blue, red, padding, { level }) { it.toString() }
-        DiffRow(null, R.string.player_gold, blue, red, padding, { gold }, diffFormat = ::goldDiffText, format = ::goldText)
-        if (live) {
-            DiffRow(null, R.string.player_net_worth, blue, red, padding, { netWorth }, diffFormat = ::goldDiffText, format = ::goldText)
-        }
+        // Or total i, en directe, l'or actual a la mateixa línia (més petit i en gris, cap al centre).
+        // La diferència és només la de l'or total.
+        DiffRow(
+            null, if (live) R.string.player_gold_both else R.string.player_gold, blue, red, padding, { gold },
+            diffFormat = ::goldDiffText,
+            secondary = { player: PlayerStats -> goldText(player.netWorth) }.takeIf { live },
+            format = ::goldText,
+        )
         DiffRow(Icons.Filled.Agriculture, R.string.player_cs, blue, red, padding, { cs }) { it.toString() }
-        DiffRow(Icons.Filled.GpsFixed, R.string.player_kda, blue, red, padding, { kda }) { kdaText(it) }
+        DiffRow(CrossedSwords, R.string.player_kda, blue, red, padding, { kda }, iconUrl = RiotIcons.KILLS) { kdaText(it) }
         DiffRow(Icons.Filled.Groups, R.string.player_kill_participation, blue, red, padding, { killParticipation }) { "${it.roundToInt()}%" }
         DiffRow(Icons.Filled.Visibility, R.string.player_vision, blue, red, padding, { visionScore }) { it.roundToInt().toString() }
         if (live) {
@@ -328,6 +331,10 @@ private fun <T> DiffRow(
     horizontalPadding: Dp,
     value: PlayerStats.() -> T,
     diffFormat: ((T) -> String)? = null,
+    /** Icona de Riot del camp (vegeu [RiotIcons]); si no n'hi ha o no arriba, [icon]. */
+    iconUrl: String? = null,
+    /** Segon valor de cada jugador a la mateixa línia, sense diferència (p. ex. l'or actual). */
+    secondary: ((PlayerStats) -> String)? = null,
     format: (T) -> String,
 ) where T : Number, T : Comparable<T> {
     val blueValue = blue?.value()
@@ -339,6 +346,9 @@ private fun <T> DiffRow(
         red = redValue?.let(format) ?: "—",
         leader = leaderOf(blueValue, redValue),
         horizontalPadding = horizontalPadding,
+        iconUrl = iconUrl,
+        blueSecondary = secondary?.let { f -> blue?.let(f) },
+        redSecondary = secondary?.let { f -> red?.let(f) },
     ) {
         Difference(blueValue, redValue) { diff -> (diffFormat ?: format)(diff) }
     }
@@ -357,51 +367,67 @@ private fun CompareLine(
     red: String,
     leader: Leader?,
     horizontalPadding: Dp,
+    iconUrl: String? = null,
+    /** Segon valor, més petit i en gris, entre el valor de cada jugador i el centre. */
+    blueSecondary: String? = null,
+    redSecondary: String? = null,
     center: @Composable () -> Unit = {},
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LineIcon(icon, label, contentDescription = label)
+        LineIcon(icon, label, contentDescription = label, iconUrl = iconUrl)
         Spacer(Modifier.width(8.dp))
-        Text(
-            blue,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = if (leader == Leader.BLUE) FontWeight.Bold else FontWeight.Normal,
-            color = if (leader == Leader.RED) RiotColors.TextSecondary else RiotColors.TextPrimary,
-            modifier = Modifier.weight(1f),
-        )
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                blue,
+                style = MaterialTheme.typography.titleSmall.tabular(),
+                fontWeight = if (leader == Leader.BLUE) FontWeight.Bold else FontWeight.Normal,
+                color = if (leader == Leader.RED) RiotColors.TextSecondary else RiotColors.TextPrimary,
+            )
+            blueSecondary?.let { SecondaryValue(it, Modifier.padding(start = 6.dp)) }
+        }
         Box(contentAlignment = Alignment.Center, modifier = Modifier.width(CENTER_WIDTH)) { center() }
-        Text(
-            red,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = if (leader == Leader.RED) FontWeight.Bold else FontWeight.Normal,
-            color = if (leader == Leader.BLUE) RiotColors.TextSecondary else RiotColors.TextPrimary,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
-        )
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            redSecondary?.let { SecondaryValue(it, Modifier.padding(end = 6.dp)) }
+            Text(
+                red,
+                style = MaterialTheme.typography.titleSmall.tabular(),
+                fontWeight = if (leader == Leader.RED) FontWeight.Bold else FontWeight.Normal,
+                color = if (leader == Leader.BLUE) RiotColors.TextSecondary else RiotColors.TextPrimary,
+                textAlign = TextAlign.End,
+            )
+        }
         Spacer(Modifier.width(8.dp))
-        LineIcon(icon, label, contentDescription = null)
+        LineIcon(icon, label, contentDescription = null, iconUrl = iconUrl)
     }
+}
+
+/** Segon valor d'una línia de la comparació (p. ex. l'or actual al costat del total): més petit i en gris. */
+@Composable
+private fun SecondaryValue(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.bodySmall.tabular(), color = RiotColors.TextSecondary, modifier = modifier)
 }
 
 /**
  * Icona dels laterals d'una línia de la comparació; tocant-la surt una bombolla amb el nom del camp
- * ([NamedIcon]). Sense icona ([icon] `null`), la de l'or: les
- * mateixes monedes que a la fila de l'or dels equips ([GoldCoinsIcon]), per a l'or total i l'actual.
+ * ([NamedIcon]). Amb [iconUrl], la icona de Riot (KDA) i [icon] mentre no arriba; sense icona
+ * ([icon] `null`), les monedes de l'or ([GoldCoinsIcon]), per a l'or total i l'actual. Les icones pròpies van
+ * amb el daurat de les del client ([RiotColors.IconGold]), com les de Riot.
  */
 @Composable
-private fun LineIcon(icon: ImageVector?, name: String, contentDescription: String?) {
-    NamedIcon(name) {
-        if (icon != null) {
-            Icon(icon, contentDescription = contentDescription, tint = RiotColors.TextTertiary, modifier = Modifier.size(16.dp))
-        } else {
-            Box(Modifier.semantics { if (contentDescription != null) this.contentDescription = contentDescription }) {
-                GoldCoinsIcon(16.dp)
+private fun LineIcon(icon: ImageVector?, name: String, contentDescription: String?, iconUrl: String? = null) {
+    // Columna d'amplada fixa: les icones de mides diferents queden alineades (vegeu IconSlot).
+    IconSlot(compact = false) { NamedIcon(name) {
+        Box(Modifier.semantics { if (contentDescription != null) this.contentDescription = contentDescription }) {
+            when {
+                icon == null -> GoldCoinsIcon(16.dp)
+                iconUrl != null -> RiotIcon(iconUrl, icon, 18.dp)
+                else -> Icon(icon, contentDescription = null, tint = RiotColors.IconGold, modifier = Modifier.size(16.dp))
             }
         }
-    }
+    } }
 }
 
 private enum class Leader { BLUE, RED }

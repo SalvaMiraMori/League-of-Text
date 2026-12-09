@@ -31,12 +31,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Castle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -81,6 +79,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,6 +110,7 @@ import com.leagueoftext.app.data.goldMarkers
 import com.leagueoftext.app.data.Match
 import com.leagueoftext.app.data.MatchState
 import com.leagueoftext.app.data.TeamStats
+import com.leagueoftext.app.data.dragonKindFromText
 import com.leagueoftext.app.ui.Formatters
 import com.leagueoftext.app.ui.LocalRequestNotificationPermission
 import com.leagueoftext.app.ui.components.EmptyState
@@ -461,6 +461,10 @@ private fun GameDetailsCard(
                 modifier = Modifier.weight(1f),
             )
         }
+        // Buffs del baró i de l'Elder sota el nom de cada equip, només mentre es juga.
+        if (stats != null && game.state != GameState.COMPLETED) {
+            BuffsRow(stats, game.playingSeconds, horizontalPadding = 20.dp, compact = false)
+        }
         game.winnerId?.let { winnerId ->
             val winnerName = when (winnerId) {
                 game.blueTeamId -> blueName
@@ -489,9 +493,6 @@ private fun GameDetailsCard(
             StatsBlock(
                 stats,
                 horizontalPadding = 20.dp,
-                // Els buffs del baró i de l'Elder només mentre es juga (a la partida acabada no tenen sentit).
-                seconds = game.playingSeconds,
-                showBuffs = game.state != GameState.COMPLETED,
                 gold = GoldChartData(goldCurve(game.goldTimeline, game.playingSeconds, stats), goldMarkers(events), blueName, redName, onChartSwipe),
             )
         }
@@ -633,9 +634,6 @@ private fun StatsBlock(
     horizontalPadding: Dp,
     compact: Boolean = false,
     gold: GoldChartData? = null,
-    /** Temps de joc de les estadístiques: per saber si els buffs del baró i de l'Elder són actius. */
-    seconds: Int = 0,
-    showBuffs: Boolean = true,
 ) {
     val rowPadding = if (compact) 4.dp else 7.dp
     GoldRow(stats, horizontalPadding, rowPadding, compact)
@@ -646,28 +644,32 @@ private fun StatsBlock(
         GoldBar(stats.blue.gold, stats.red.gold, horizontalPadding)
     }
     Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
-    StatRow(Icons.Filled.GpsFixed, stringResource(R.string.stat_kills), stats.blue.kills, stats.red.kills, horizontalPadding, rowPadding, compact)
-    StatRow(Icons.Filled.Castle, stringResource(R.string.stat_towers), stats.blue.towers, stats.red.towers, horizontalPadding, rowPadding, compact)
+    StatRow(CrossedSwords, stringResource(R.string.stat_kills), stats.blue.kills, stats.red.kills, horizontalPadding, rowPadding, compact, iconUrl = RiotIcons.KILLS)
+    StatRow(Icons.Filled.Castle, stringResource(R.string.stat_towers), stats.blue.towers, stats.red.towers, horizontalPadding, rowPadding, compact, iconUrl = RiotIcons.TOWER)
     // Plaques (fins al minut 14) i larves: només amb GRID. Un «–» (i sense diferència) si se'n sap
     // la d'un sol equip.
     if (stats.hasPlates) {
         StatRow(Icons.Filled.Layers, stringResource(R.string.stat_plates), stats.blue.plates, stats.red.plates, horizontalPadding, rowPadding, compact)
     }
-    // L'indicador de l'Elder va a la fila dels dracs i el del baró a la dels barons, del costat de l'equip.
-    val elder = { team: TeamStats -> buffBadge(team.elderBuffLeft(seconds), showBuffs, RiotColors.Elder, R.string.buff_elder_left, compact) }
-    val baron = { team: TeamStats -> buffBadge(team.baronBuffLeft(seconds), showBuffs, RiotColors.Baron, R.string.buff_baron_left, compact) }
-    StatRow(
-        Icons.Filled.Whatshot, stringResource(R.string.stat_dragons), stats.blue.dragons, stats.red.dragons,
-        horizontalPadding, rowPadding, compact, blueBadge = elder(stats.blue), redBadge = elder(stats.red),
-    )
+    // Els buffs del baró i de l'Elder van sota els noms dels equips (vegeu BuffsRow).
+    if (stats.hasDragonTypes) {
+        // Una icona per drac en lloc del número.
+        DragonsRow(stats, stringResource(R.string.stat_dragons), Icons.Filled.Whatshot, horizontalPadding, rowPadding, compact)
+    } else {
+        // Notificacions antigues sense `dragonTypes`: només el número.
+        StatRow(
+            Icons.Filled.Whatshot, stringResource(R.string.stat_dragons), stats.blue.dragons, stats.red.dragons,
+            horizontalPadding, rowPadding, compact, iconUrl = RiotIcons.DRAGON,
+        )
+    }
     if (stats.hasVoidGrubs) {
-        StatRow(Icons.Filled.BugReport, stringResource(R.string.stat_voidgrubs), stats.blue.voidGrubs ?: 0, stats.red.voidGrubs ?: 0, horizontalPadding, rowPadding, compact)
+        StatRow(Icons.Filled.BugReport, stringResource(R.string.stat_voidgrubs), stats.blue.voidGrubs ?: 0, stats.red.voidGrubs ?: 0, horizontalPadding, rowPadding, compact, iconUrl = RiotIcons.VOIDGRUB)
     }
     StatRow(
         Icons.Filled.AutoAwesome, stringResource(R.string.stat_barons), stats.blue.barons, stats.red.barons,
-        horizontalPadding, rowPadding, compact, blueBadge = baron(stats.blue), redBadge = baron(stats.red),
+        horizontalPadding, rowPadding, compact, iconUrl = RiotIcons.BARON,
     )
-    StatRow(Icons.Filled.Shield, stringResource(R.string.stat_inhibitors), stats.blue.inhibitors, stats.red.inhibitors, horizontalPadding, rowPadding, compact)
+    StatRow(Icons.Filled.Shield, stringResource(R.string.stat_inhibitors), stats.blue.inhibitors, stats.red.inhibitors, horizontalPadding, rowPadding, compact, iconUrl = RiotIcons.INHIBITOR)
 }
 
 /**
@@ -677,7 +679,7 @@ private fun StatsBlock(
  */
 @Composable
 private fun GoldRow(stats: GameStats, horizontalPadding: Dp, verticalPadding: Dp, compact: Boolean) {
-    val valueStyle = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium
+    val valueStyle = (if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium).tabular()
     val iconSize = if (compact) 14.dp else 16.dp
     val goldName = stringResource(R.string.stat_gold)
     Row(
@@ -685,16 +687,16 @@ private fun GoldRow(stats: GameStats, horizontalPadding: Dp, verticalPadding: Dp
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            NamedIcon(goldName) { GoldCoinsIcon(iconSize) }
-            Spacer(Modifier.width(5.dp))
+            IconSlot(compact) { NamedIcon(goldName) { GoldCoinsIcon(iconSize) } }
+            Spacer(Modifier.width(8.dp))
             Text(stats.blue.goldLabel, style = valueStyle, color = RiotColors.TextPrimary)
         }
         // La diferència, de la mateixa mida que l'or de cada equip.
         Difference(stats.blue.gold, stats.red.gold, textStyle = valueStyle, height = if (compact) 22.dp else 26.dp, format = ::goldDiffText)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Text(stats.red.goldLabel, style = valueStyle, color = RiotColors.TextPrimary)
-            Spacer(Modifier.width(5.dp))
-            NamedIcon(goldName) { GoldCoinsIcon(iconSize) }
+            Spacer(Modifier.width(8.dp))
+            IconSlot(compact) { NamedIcon(goldName) { GoldCoinsIcon(iconSize) } }
         }
     }
 }
@@ -708,7 +710,7 @@ private fun GoldRow(stats: GameStats, horizontalPadding: Dp, verticalPadding: Dp
  * la targeta, sigui quin sigui.
  */
 @Composable
-internal fun GoldCoinsIcon(size: Dp, tint: Color = RiotColors.TextTertiary) {
+internal fun GoldCoinsIcon(size: Dp, tint: Color = RiotColors.IconGold) {
     Canvas(Modifier.size(size).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
         val w = this.size.width
         val h = this.size.height
@@ -767,21 +769,53 @@ private fun GoldBar(blue: Int, red: Int, horizontalPadding: Dp) {
 }
 
 /**
- * Indicador d'un buff actiu (baró o Elder) per a [StatRow]: `null` si no queda temps o no s'ha de
- * mostrar. La pastilla porta un rellotge i el temps que queda.
+ * Buffs actius del baró i de l'Elder, sota el nom de cada equip: els del blau a l'esquerra i els
+ * del vermell a la dreta. No ocupa lloc si cap equip en té. [seconds] és el temps de joc de les
+ * estadístiques: en directe, l'actual (s'actualitza amb cada lectura); a la cronologia, el de la
+ * notificació.
  */
-private fun buffBadge(left: Int, show: Boolean, color: Color, description: Int, compact: Boolean): (@Composable () -> Unit)? {
-    if (!show || left <= 0) return null
-    return { BuffBadge(left, color, stringResource(description, Formatters.clock(left)), compact) }
+@Composable
+private fun BuffsRow(stats: GameStats, seconds: Int, horizontalPadding: Dp, compact: Boolean) {
+    @Composable
+    fun badges(team: TeamStats) {
+        val baron = team.baronBuffLeft(seconds)
+        val elder = team.elderBuffLeft(seconds)
+        if (baron > 0) {
+            BuffBadge(baron, RiotColors.Baron, stringResource(R.string.buff_baron_left, Formatters.clock(baron)), compact) { size ->
+                RiotIcon(RiotIcons.BARON, Icons.Filled.Stars, size, tint = RiotColors.Baron)
+            }
+        }
+        if (elder > 0) {
+            BuffBadge(elder, RiotColors.Elder, stringResource(R.string.buff_elder_left, Formatters.clock(elder)), compact) { size ->
+                DragonImage(DragonKind.ELDER, size)
+            }
+        }
+    }
+    val any = listOf(stats.blue, stats.red).any { it.baronBuffLeft(seconds) > 0 || it.elderBuffLeft(seconds) > 0 }
+    if (!any) return
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = horizontalPadding, end = horizontalPadding, top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            badges(stats.blue)
+        }
+        Row(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            badges(stats.red)
+        }
+    }
 }
 
 /**
- * Pastilla del color del buff (lila per al baró, cian per a l'Elder) amb un rellotge i el temps
- * que queda («2:15»). El temps és el de les estadístiques: en directe, s'actualitza amb cada
- * lectura; a la cronologia, és el que quedava en aquella notificació.
+ * Pastilla del color del buff (lila per al baró, cian per a l'Elder) amb la icona de Riot del
+ * monstre ([icon], que rep la mida) i el temps que queda («2:15»).
  */
 @Composable
-private fun BuffBadge(left: Int, color: Color, description: String, compact: Boolean) {
+private fun BuffBadge(left: Int, color: Color, description: String, compact: Boolean, icon: @Composable (Dp) -> Unit) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
@@ -790,7 +824,7 @@ private fun BuffBadge(left: Int, color: Color, description: String, compact: Boo
             .semantics(mergeDescendants = true) { contentDescription = description },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.Timer, contentDescription = null, tint = color, modifier = Modifier.size(if (compact) 11.dp else 12.dp))
+        icon(if (compact) 13.dp else 14.dp)
         Spacer(Modifier.width(3.dp))
         Text(
             Formatters.clock(left).removePrefix("0"),
@@ -820,8 +854,10 @@ internal fun StatRow(
     /** Indicador al costat del valor del blau (cap al centre), p. ex. el buff del baró. */
     blueBadge: (@Composable () -> Unit)? = null,
     redBadge: (@Composable () -> Unit)? = null,
+    /** Icona de Riot de l'estadística (vegeu [RiotIcons]); si no n'hi ha o no arriba, [icon]. */
+    iconUrl: String? = null,
 ) {
-    val valueStyle = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium
+    val valueStyle = (if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium).tabular()
     val iconSize = if (compact) 14.dp else 16.dp
     val blueLeads = blue != null && red != null && blue > red
     val redLeads = blue != null && red != null && red > blue
@@ -829,7 +865,7 @@ internal fun StatRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        NamedIcon(label) { Icon(icon, contentDescription = label, tint = RiotColors.TextTertiary, modifier = Modifier.size(iconSize)) }
+        IconSlot(compact) { NamedIcon(label) { RiotIcon(iconUrl, icon, if (iconUrl != null) iconSize + 2.dp else iconSize, contentDescription = label) } }
         Spacer(Modifier.width(8.dp))
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -860,12 +896,27 @@ internal fun StatRow(
             )
         }
         Spacer(Modifier.width(8.dp))
-        NamedIcon(label) { Icon(icon, contentDescription = null, tint = RiotColors.TextTertiary, modifier = Modifier.size(iconSize)) }
+        IconSlot(compact) { NamedIcon(label) { RiotIcon(iconUrl, icon, if (iconUrl != null) iconSize + 2.dp else iconSize) } }
     }
 }
 
+/**
+ * Columna de la icona de les files d'estadístiques (equips i jugadors): d'amplada fixa i amb la
+ * icona centrada, perquè les icones de mides diferents (les de Riot, una mica més grans, les de
+ * Material, les monedes) quedin alineades en columna i els valors comencin tots al mateix lloc.
+ */
+internal fun statIconSlot(compact: Boolean): Dp = if (compact) 18.dp else 20.dp
+
+@Composable
+internal fun IconSlot(compact: Boolean, content: @Composable () -> Unit) {
+    Box(Modifier.width(statIconSlot(compact)), contentAlignment = Alignment.Center) { content() }
+}
+
+/** Xifres d'amplada fixa (`tnum`): els números de files diferents queden alineats dígit a dígit. */
+internal fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
+
 /** Amplada fixa de la columna de la diferència a les files dels equips: així els valors queden alineats. */
-private val TEAM_DIFF_WIDTH = 48.dp
+internal val TEAM_DIFF_WIDTH = 48.dp
 
 @Composable
 private fun EventRow(
@@ -903,7 +954,13 @@ private fun EventRow(
                         .background(sideColor.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(event.type.icon(), contentDescription = null, tint = sideColor, modifier = Modifier.size(16.dp))
+                    // Objectius: la icona de Riot sobre el cercle del color de l'equip (vegeu eventIconUrl).
+                    val url = eventIconUrl(event.type, event.text)
+                    RiotIcon(
+                        url = url,
+                        fallback = { Icon(markerIcon(event.type, event.text), contentDescription = null, tint = sideColor, modifier = Modifier.size(16.dp)) },
+                        size = 22.dp,
+                    )
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(
@@ -968,14 +1025,14 @@ private fun EventStatsCard(
                 modifier = Modifier.weight(1f),
             )
         }
+        // Buffs actius en el moment de la notificació (també la de final de partida).
+        BuffsRow(stats, event.playingSeconds, horizontalPadding = 20.dp, compact = true)
         Spacer(Modifier.height(6.dp))
         // Gràfic d'or fins a la notificació, amb els objectius fets fins llavors.
         StatsBlock(
             stats,
             horizontalPadding = 20.dp,
             compact = true,
-            // Buffs actius en el moment de la notificació (també la de final de partida).
-            seconds = event.playingSeconds,
             gold = GoldChartData(
                 points = goldCurve(goldTimeline, event.playingSeconds, stats),
                 markers = goldMarkers(events, until = event),
@@ -1002,14 +1059,14 @@ internal fun EventType.icon(): ImageVector = when (this) {
     EventType.DRAFT -> Icons.Filled.Groups
     EventType.GAME_START -> Icons.Filled.Flag
     EventType.GAME_END -> Icons.Filled.EmojiEvents
-    EventType.KILL -> Icons.Filled.GpsFixed
+    EventType.KILL -> CrossedSwords
     EventType.FIRST_BLOOD -> Icons.Filled.WaterDrop
     EventType.MULTIKILL -> Icons.Filled.LocalFireDepartment
     EventType.TOWER, EventType.FIRST_TOWER -> Icons.Filled.Castle
     EventType.INHIBITOR -> Icons.Filled.Shield
     EventType.BARON -> Icons.Filled.Stars
     EventType.DRAGON -> Icons.Filled.Whatshot
-    EventType.ELDER, EventType.SOUL -> Icons.Filled.AutoAwesome
+    EventType.ELDER, EventType.SOUL, EventType.SOUL_POINT -> Icons.Filled.AutoAwesome
     EventType.VOIDGRUBS -> Icons.Filled.BugReport
     EventType.HERALD -> Icons.Filled.Visibility
     EventType.PAUSE -> Icons.Filled.Pause
@@ -1019,5 +1076,16 @@ internal fun EventType.icon(): ImageVector = when (this) {
 
 private fun EventType.isHighlight(): Boolean = this in setOf(
     EventType.DRAFT, EventType.GAME_END, EventType.FIRST_BLOOD, EventType.MULTIKILL, EventType.BARON,
-    EventType.SOUL, EventType.ELDER, EventType.FIRST_TOWER,
+    EventType.SOUL, EventType.SOUL_POINT, EventType.ELDER, EventType.FIRST_TOWER,
 )
+
+/**
+ * Icona d'una notificació a la cronologia i al gràfic d'or: la del tipus, excepte els dracs, el
+ * punt d'ànima i l'ànima, que porten el símbol de l'element (del text: «GEN killed an ocean dragon.»).
+ */
+internal fun markerIcon(type: EventType, text: String): ImageVector {
+    if (type == EventType.ELDER) return type.icon()
+    if (type != EventType.DRAGON && type != EventType.SOUL && type != EventType.SOUL_POINT) return type.icon()
+    val kind = DragonKind.from(dragonKindFromText(text))
+    return if (kind == DragonKind.UNKNOWN) type.icon() else kind.glyph
+}

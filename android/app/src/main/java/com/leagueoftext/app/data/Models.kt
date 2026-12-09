@@ -80,8 +80,22 @@ data class TeamStats(
     val baronBuffUntil: Int = 0,
     /** Temps de joc (segons) en què s'acaba el buff de l'Elder; 0 si l'equip no el té. */
     val elderBuffUntil: Int = 0,
+    /**
+     * Dracs de l'equip per ordre («ocean», «cloud»…, i «elder» per a l'Elder), de `dragonTypes`.
+     * `null` a les notificacions antigues que només tenen el número: aleshores es mostra [dragons].
+     */
+    val dragonTypes: List<String>? = null,
 ) {
     val goldLabel: String get() = String.format(java.util.Locale.ROOT, "%.1fk", gold / 1000.0)
+
+    /** Dracs elementals de l'equip, per ordre (sense l'Elder). */
+    val elementalDragons: List<String> get() = dragonTypes.orEmpty().filter { it != ELDER_DRAGON }
+
+    /**
+     * Element de l'ànima si l'equip ja la té (4 dracs elementals), o `null`. Després del tercer drac
+     * de la partida tots els dracs són de l'element de l'ànima, així que és el del quart drac.
+     */
+    val soulType: String? get() = elementalDragons.getOrNull(SOUL_DRAGONS - 1)
 
     /** Segons de buff del baró que queden a [seconds] (temps de joc), o 0 si no està actiu. */
     fun baronBuffLeft(seconds: Int): Int = (baronBuffUntil - seconds).coerceAtLeast(0)
@@ -96,7 +110,26 @@ data class GameStats(val blue: TeamStats, val red: TeamStats) {
 
     /** Se saben les plaques (GRID i joc seguit abans del minut 14): es mostra la fila «Plaques». */
     val hasPlates: Boolean get() = blue.plates != null || red.plates != null
+
+    /** Se sap quins dracs ha fet cada equip: la fila de dracs mostra les icones en lloc del número. */
+    val hasDragonTypes: Boolean get() = blue.dragonTypes != null && red.dragonTypes != null
 }
+
+/** Nom de l'Elder a `dragonTypes` (els elementals: infernal, ocean, cloud, mountain, hextech, chemtech). */
+const val ELDER_DRAGON = "elder"
+
+/** Dracs elementals que calen per a l'ànima (amb un menys, punt d'ànima; el backend en fa les notificacions). */
+const val SOUL_DRAGONS = 4
+
+/**
+ * Element del drac d'una notificació, del text del backend: «GEN killed an ocean dragon.»,
+ * «GEN got the cloud soul!», «GEN reached soul point (cloud soul).» -> «ocean», «cloud». `null`
+ * si el text no en diu cap (p. ex. l'Elder).
+ */
+fun dragonKindFromText(text: String): String? =
+    DRAGON_TEXT.find(text.lowercase())?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }
+
+private val DRAGON_TEXT = Regex("""killed an? (\w+) dragon|the (\w+) soul|\((\w+) soul\)""")
 
 data class Game(
     val id: String,
@@ -319,7 +352,7 @@ enum class EventSide { BLUE, RED }
 /** Tipus d'esdeveniment que genera el backend (camp ``type``). */
 enum class EventType {
     DRAFT, GAME_START, GAME_END, KILL, FIRST_BLOOD, MULTIKILL, TOWER, FIRST_TOWER, INHIBITOR,
-    BARON, DRAGON, ELDER, SOUL, VOIDGRUBS, HERALD, PAUSE, UNPAUSE, OTHER;
+    BARON, DRAGON, ELDER, SOUL, SOUL_POINT, VOIDGRUBS, HERALD, PAUSE, UNPAUSE, OTHER;
 
     companion object {
         fun from(value: String?, text: String): EventType = when (value) {
@@ -336,6 +369,7 @@ enum class EventType {
             "dragon" -> DRAGON
             "elder" -> ELDER
             "soul" -> SOUL
+            "soul_point" -> SOUL_POINT
             "voidgrubs" -> VOIDGRUBS
             "herald" -> HERALD
             "pause" -> PAUSE
@@ -357,6 +391,7 @@ enum class EventType {
                 "tower" in t -> TOWER
                 "inhibitor" in t -> INHIBITOR
                 "baron" in t -> BARON
+                "soul point" in t -> SOUL_POINT
                 "soul" in t -> SOUL
                 "elder" in t -> ELDER
                 "dragon" in t -> DRAGON

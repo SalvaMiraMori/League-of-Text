@@ -2,7 +2,7 @@
 
 Idees de funcionalitats que es poden fer amb les dades que ja dona l'API de GRID (Open Access), tant per al seguiment en directe com per a les partides acabades. Les consultes i els valors reals de GRID són a [`GRID_API.md`](GRID_API.md).
 
-> **Estat (5/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors), la 3 (gràfic d'or), la 4 (objectius secundaris, 5/12/2026) i la part de jugadors de la 9 (resum de la partida). La resta són propostes (afegides el 4/12/2026: la 14 i la 15, subscripció a equips i competicions, i la 16, cronologia visual; el 5/12/2026, la [monetització](#monetització), que ha de ser sempre l'última tasca).
+> **Estat (9/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors), la 3 (gràfic d'or), la 4 (objectius secundaris, 5/12/2026), la 5 (ànima de drac, 9/12/2026) i la part de jugadors de la 9 (resum de la partida). La resta són propostes (afegides el 4/12/2026: la 14 i la 15, subscripció a equips i competicions, i la 16, cronologia visual; el 5/12/2026, la [monetització](#monetització), que ha de ser sempre l'última tasca; el 9/12/2026, la 17 i la 18, widgets de pròxims partits i de partits en directe).
 
 ## Punt de partida
 
@@ -18,7 +18,7 @@ Llegenda d'esforç: **baix** (camp ja a la consulta, només desar-lo i mostrar-l
 | 2 | Taula de jugadors ✅ | `players[]` (`GamePlayerStateLol`) | Baix |
 | 3 | Gràfic de diferència d'or ✅ | `totalMoneyEarned` de cada equip | Mitjà |
 | 4 | Objectius secundaris i «primers» ✅ | `objectives[]`, `completedFirst` | Baix |
-| 5 | Ànima de drac | `dragonTypes` (ja desat) | Baix |
+| 5 | Ànima de drac ✅ | `dragonTypes` (ja desat) | Baix |
 | 6 | Valor del baró | `baronPowerPlays[].value` | Baix |
 | 7 | Mapa d'estructures | `structures[]` | Mitjà |
 | 8 | Preferències de notificació | — (app) | Mitjà |
@@ -64,7 +64,7 @@ Per a cada jugador: `character.name`, kills/morts/assistències, `netWorth`, `in
 - **Nivell:** GRID no el dona; es calcula amb l'experiència i la taula de LoL (`grid.level_from_xp`: 280 XP per al nivell 2, cada nivell 100 més que l'anterior, 18 360 per al 18).
 - **Objectes:** les recompenses de missió de posició no són objectes de l'inventari i no es mostren; el talismà (Oracle Lens, Farsight Alteration…) va l'últim. La icona surt de Data Dragon: l'id es busca pel nom a `item.json` de la versió del parxe (`champions.item_icon_url`), preferint el de la Clau de la Invocadora. Si no hi és, l'app en mostra les inicials.
 - **Sense dany:** `damageDealt` inclou el dany a monstres i estructures (els junglers en tenen més que ningú), de manera que no és comparable al «dany a campions» de la retransmissió.
-- **App:** secció «Draft i jugadors» al detall de la partida, que junta el draft i els jugadors: una fila per posició amb el jugador blau a l'esquerra i el vermell a la dreta (icona del campió, nom i, quan GRID ja dona les estadístiques, el nivell, el K/M/A, l'or i la diferència d'or), i els bans a sota. Durant el draft, les files són els picks (amb buits) i no s'amplien; quan el joc carrega i tots els jugadors tenen campió, passen a les dades dels jugadors (`lineup()` a `Models.kt`). Tocant una fila amb estadístiques s'amplia amb la comparació dels dos jugadors: objectes, nivell, or total, CS, KDA, participació en kills i visió. **En directe** també l'or actual, les multikills i la vida, i els jugadors morts surten en gris; **en una partida acabada** això s'omet.
+- **App:** secció «Draft i jugadors» al detall de la partida, que junta el draft i els jugadors: una fila per posició amb el jugador blau a l'esquerra i el vermell a la dreta (icona del campió, nom i, quan GRID ja dona les estadístiques, el nivell, el K/M/A, l'or i la diferència d'or), i els bans a sota. Durant el draft, les files són els picks (amb buits) i no s'amplien; quan el joc carrega i tots els jugadors tenen campió, passen a les dades dels jugadors (`lineup()` a `Models.kt`). Tocant una fila amb estadístiques s'amplia amb la comparació dels dos jugadors: objectes, nivell, or total, CS, KDA, participació en kills i visió. **En directe** també l'or actual (a la mateixa línia que l'or total, més petit i en gris cap al centre; la diferència és només la de l'or total, 9/12/2026), les multikills i la vida, i els jugadors morts surten en gris; **en una partida acabada** això s'omet.
 - **Detall de cada notificació:** en obrir una notificació de la cronologia surt una targeta tan ampla com la de detalls de la partida (16 dp de marge a cada costat, sense el sagnat del text de la notificació) i, sota les estadístiques, les mateixes files de jugadors que al resum, amb els jugadors en aquell moment, en format de directe. La de final de partida fa servir el format de partida acabada. Les notificacions del draft i de l'inici no es despleguen (tot seria 0), excepte l'avís d'inici tardà («… is already in progress (25:00).»), que porta les estadístiques d'aquell moment (`GameEvent.hasSummary`).
 - **Partits importats:** `import_grid_series.py` desa els jugadors finals al joc i a la notificació de final. Cal tornar-lo a executar perquè els partits ja importats els tinguin.
 
@@ -124,6 +124,23 @@ Per a cada jugador: `character.name`, kills/morts/assistències, `netWorth`, `in
 ### 5. Ànima de drac
 
 Amb els tipus de drac que ja es desen (`dragonTypes`) es pot calcular el punt d'ànima (3 dracs elementals d'un equip) i l'ànima aconseguida (4). Notificacions molt rellevants sense cap lectura més.
+
+**Implementat (9/12/2026):**
+
+- **Element de l'ànima (`game.soul_type`):** al LoL, el tercer drac de la partida transforma el mapa i, a partir d'aquí, tots els dracs elementals són d'aquell element. El tercer drac d'un equip és com a mínim el tercer de la partida, de manera que amb 3 dracs l'ànima és la del tercer i amb 4, la del quart. Quan l'ordre no és segur (diversos dracs en una lectura, que `merge_dragons` ordena per `DRAGON_ORDER`, o inici tardà), es fa servir l'element que es repeteix: els dos primers dracs de la partida són sempre diferents.
+- **Notificació nova `soul_point`:** en arribar al tercer drac elemental, «GEN reached soul point (cloud soul).» (després de la del drac). Si el tercer i el quart arriben a la mateixa lectura, només surt l'ànima. Amb 3-3, tots dos equips tenen la seva. La de l'ànima (`soul`, «GEN got the cloud soul!») ja existia; ara fa servir la mateixa funció.
+- **Text dels dracs:** «killed **an** ocean dragon», «**an** infernal dragon» (abans sempre «a»).
+- **App, fila de dracs (`Dragons.kt`):** en lloc del número, una icona per drac de cada equip, en l'ordre en què els ha fet (el primer a la vora: el blau a l'esquerra, el vermell a la dreta). Només els dracs elementals: l'Elder no hi surt (al principi hi era, al final de la llista); el seu buff sí, a la pastilla. Al mig, la diferència de dracs elementals. Les icones són les de Riot: les del minimapa del joc (`dragon_infernal.png`, `dragon_ocean.png`… i `dragon_elder.png`), del mirall dels fitxers del client de CommunityDragon (`raw.communitydragon.org/latest/game/assets/ux/minimap/icons`, `DragonKind.iconUrl` i `RiotIcons`), perquè Data Dragon no en té. Es carreguen amb Coil (`DragonImage`) i, mentre no han arribat o si fallen, surt el símbol de l'element (flama, gota, núvol, muntanya, llamp, matràs, i les espurnes de l'Elder) dins un cercle del color de l'element (`RiotColors.Infernal`, `Ocean`…). Tocant-ne una surt el nom («Drac de l'oceà», `NamedIcon`).
+- **Ànima ressaltada, en una sola línia:** quan un equip té l'ànima (4 dracs elementals), el fons dels seus dracs es ressalta amb una pastilla del color de l'element de l'ànima (`TeamStats.soulType`, el quart drac elemental: després del tercer drac de la partida tots són d'aquell element). El punt d'ànima (3 dracs) no es marca: es veu comptant les icones, i les notificacions ja n'avisen. Si l'espai és just (pantalla estreta o la targeta d'una notificació), les icones s'encongeixen fins que hi caben, com a mínim a 12 dp (`fittedDragonSize`, amb `BoxWithConstraints`). Hi va haver una primera versió amb una segona línia (`SoulRow`) per a l'ànima i el buff, que s'ha tret.
+- **Buffs del baró i de l'Elder sota els noms dels equips (`BuffsRow`):** les pastilles del temps de buff ja no van a les files de barons i dracs, sinó en una línia sota els noms dels equips, a la capçalera de la targeta de la partida (només mentre es juga) i a la de cada notificació (el temps que quedava en aquell moment): les del blau a l'esquerra i les del vermell a la dreta. La línia no ocupa lloc si cap equip té cap buff. Cada pastilla porta la icona de Riot del monstre (`baron.png`, `dragon_elder.png`) en lloc del rellotge, i el temps («2:15»). `StatsBlock` ja no rep `seconds` ni `showBuffs`, i `DragonsRow` ja no reserva espai per al buff.
+- **Icones de Riot de la resta d'objectius (`RiotIcons.kt`):** de la mateixa carpeta del minimapa, `baron.png`, `grub.png` (larves), `riftherald.png`, `tower.png`, `inhibitor.png` i `nexus.png`, a més de `dragon.png` per a la fila de dracs. Surten a les icones dels laterals de les files d'estadístiques dels equips (torres, dracs, larves, barons, inhibidors), a la cronologia (també el herald i, al final de la partida, el nexe) i al gràfic d'or (baró, torres i inhibidors). `eventIconUrl()` dona la icona de cada notificació, i `RiotIcon` la carrega amb Coil amb la icona de Material d'abans com a alternativa (mentre no arriba o si falla). Les kills tampoc no en tenen al minimapa, però sí a l'historial de partides del client (`plugins/rcp-fe-lol-match-history/global/default`): `kills.png`, les espases creuades (`RiotIcons.KILLS`). Com que no porta el marge transparent de les del minimapa, es dibuixa al 72 % de la mida perquè quedi igual que el baró, l'Elder o les torres (`RiotIcons.scale`). Allà també hi ha `icon_gold.png` i `icon_minions.png`, però són molt petites (1,3 KiB i 2 KiB, uns 16 px) i es veurien borroses ampliades: l'or i el CS fan servir les icones pròpies (les monedes de `GoldCoinsIcon` i la de Material del CS), que són vectorials.
+- **Kills i icones pròpies amb l'estil de Riot:** la icona de les kills (abans una diana) és ara la de les espases creuades de Riot a la fila de kills, a la cronologia i al KDA de la comparació de jugadors. Com a alternativa i al gràfic d'or (on es pinta del color de l'equip), unes espases creuades pròpies (`CrossedSwords`, un `ImageVector`). Les icones que no tenen equivalent de Riot (plaques, nivell, participació, visió, multikills, vida, i les alternatives mentre les de Riot no arriben) es pinten amb el daurat de les icones del client (`RiotColors.IconGold`, #C8AA6E) en lloc del gris d'abans, perquè lliguin amb les de Riot.
+- **Alineació en columnes:** a totes les files d'estadístiques (resum dels equips, fila de l'or, fila de dracs i comparació de jugadors), la icona va en una columna d'amplada fixa (`IconSlot`, 20 dp, o 18 dp a les targetes de les notificacions) amb la icona centrada, de manera que les icones de mides diferents (les de Riot, les de Material, les monedes) queden en columna i els valors comencen tots al mateix lloc; la fila de l'or abans deixava 5 dp i la resta 8. Els números fan servir xifres d'amplada fixa (`tnum`, `TextStyle.tabular()`) perquè quedin alineats dígit a dígit d'una fila a l'altra.
+- **Model (`Models.kt`):** `TeamStats.dragonTypes` (de `stats.dragonTypes`, que el backend ja desava a cada notificació), `elementalDragons` i `soulType`. Les notificacions antigues sense `dragonTypes` mostren el número com abans (`hasDragonTypes`).
+- **Cronologia i gràfic d'or:** els dracs, el punt d'ànima, l'ànima i l'Elder porten la icona de Riot del seu drac en lloc de la flama genèrica (`markerDragon()`, que treu l'element del text amb `dragonKindFromText()`). A la cronologia va sobre el cercle del color de l'equip; al gràfic d'or es dibuixa en color amb un cercle suau del color de l'equip al darrere (`rememberAsyncImagePainter` amb mida fixa, perquè el painter no es dibuixa fins que la imatge ha arribat). Si no ha arribat, el símbol de l'element del color de l'equip (`markerIcon()`). `EventType.SOUL_POINT` (també deduït del text «soul point») va en negreta.
+- **Dades de demostració:** dracs amb tipus (els tres primers diferents i, després, tots de l'element de l'ànima), punt d'ànima i Elder a `dragonTypes`. L'Elder només surt quan un equip ja té l'ànima, també a la partida amb els buffs forçats (FNC contra G2 en directe): allà G2 fa els quatre dracs (l'ànima al minut 23) i l'Elder del minut 26 ja és després de l'ànima.
+- **Tests:** `test_game.py` (`soul_type`, punt d'ànima i ànima, tercer i quart drac a la mateixa lectura), `test_grid.py` i `ParsingTest.kt` (lectura de `dragonTypes`, tipus `soul_point`, `dragonKindFromText`).
+- **Per comprovar en directe:** que GRID no faci servir altres noms per a algun element (els tipus surten de `slay<Element>Drake`); un tipus desconegut surt amb la icona genèrica del drac (`dragon.png`). Les icones depenen de CommunityDragon (`latest`): si algun dia canvien de lloc, surten els símbols de Material.
 
 ### 6. Valor del baró
 
@@ -224,6 +241,8 @@ messaging.Message(condition=condition, data=data, ...)
 | # | Funcionalitat | Dades | Esforç |
 |---|---|---|---|
 | 16 | Cronologia visual (eix de temps vertical) | Notificacions ja desades (`type`, `side`, `playingSeconds`, `stats`, `players`) | Mitjà |
+| 17 | Widget de pròxims partits | Partits `scheduled` seguits (i dels equips i lligues seguits, punts 14 i 15) | Mitjà |
+| 18 | Widget de partits en directe | Partits `live` seguits i missatges de FCM | Mitjà |
 
 ### 16. Cronologia visual
 
@@ -252,6 +271,36 @@ Ara la pestanya «Cronologia» del detall és una llista: cada fila té el temps
 - **Temps aproximat:** amb GRID, tot el que arriba a la mateixa lectura té el mateix temps. Les ratlles d'una lectura es poden separar uns píxels perquè es vegin totes.
 - **Notificacions antigues:** les de l'API de LoL Esports o del model antic no tenen `players`. Les ratlles i les icones surten igualment, però la bombolla només pot mostrar el text de la notificació.
 - **Sèries importades:** només tenen l'inici, el draft i el final, així que l'eix hi quedarà gairebé buit.
+
+### 17. Widget de pròxims partits
+
+Un widget per a la pantalla d'inici amb els propers partits que l'usuari segueix, sense haver d'obrir l'app.
+
+- **Aspecte:** fons fosc arrodonit com l'app, una capçalera («★ Seguint», o el nom de l'equip o la lliga) amb la icona de l'app, i una graella de targetes. Cada targeta té el logotip d'un equip a cada costat i, al mig, el dia («ds. 12 des.») i l'hora («18:30»), en l'idioma i la zona horària del mòbil.
+- **Mides:** s'adapta a la mida que triï l'usuari (1 partit en petit, 2 en una fila, 4 en una graella de 2×2).
+- **D'on surten els partits:** en una primera versió, els partits seguits (`subscribedMatches`) que encara no han començat. Amb els punts 14 i 15, també els dels equips i les lligues seguits. En afegir el widget, una pantalla de configuració permet triar la font: «Tots els que segueixo», un equip concret («Equip favorit») o una lliga.
+- **En tocar:** una targeta obre el detall del partit (com les notificacions). La capçalera obre la pantalla Seguint.
+- **Sense partits:** «No segueixes cap partit pròxim» i un botó per obrir Esports.
+
+### 18. Widget de partits en directe
+
+Un segon widget amb els partits seguits que s'estan jugant ara.
+
+- **Contingut de cada partit:** logotips i codis dels equips, el marcador de la sèrie (1-0), la partida que es juga («Partida 2»), el rellotge de joc, les kills, la diferència d'or i l'últim esdeveniment («BLG ha matat el baró»). Si n'hi ha diversos alhora, en surt una llista.
+- **Rellotge:** amb un `Chronometer` (que Glance permet amb `AndroidRemoteViews`), el rellotge corre sol sense actualitzar el widget cada segon. La base és «ara − temps de joc» i s'atura quan la partida està en pausa. Igualment, el temps mostrat va 5 minuts per darrere del directe, com totes les dades d'Open Access.
+- **Sense partits en directe:** el widget mostra el pròxim partit seguit («Pròxim: T1 vs GEN, 18:30»), de manera que mai no queda buit.
+- **Mode sense spoilers:** si està activat, el widget no mostra el marcador, les kills ni l'or, només que el partit està en directe.
+- **En tocar:** obre el detall del partit, a la partida que s'està jugant.
+
+### Com fer-los (17 i 18)
+
+- **Jetpack Glance** (`androidx.glance:glance-appwidget`): els widgets s'escriuen amb una API semblant a Compose, amb `SizeMode.Responsive` per a les mides. Cal afegir la dependència al catàleg de versions i registrar els receptors a l'`AndroidManifest.xml`.
+- **Actualització:** un widget no pot tenir listeners de Firestore oberts.
+  - **Pròxims:** un `PeriodicWorkRequest` de WorkManager (com a molt cada 15 minuts, el mínim d'Android) llegeix els partits i desa el resultat a l'estat del widget. També s'actualitza quan l'usuari segueix o deixa de seguir un partit (`SubscriptionRepository`).
+  - **Directe:** s'actualitza amb cada missatge de FCM que ja arriba a `LiveEventMessagingService` per als partits seguits. No cal cap consulta: n'hi ha prou que el backend afegeixi a les dades del missatge (`messaging.py`) el marcador, les kills, l'or, el temps de joc i si està en pausa.
+- **Logotips:** Glance necessita imatges com a `Bitmap`. El worker baixa els logotips amb Coil i els desa en una memòria cau local perquè el widget no depengui de la xarxa.
+- **Sense compte:** els partits seguits es desen en local quan no s'ha iniciat sessió (`SubscriptionRepository`), així que el widget ha de funcionar igualment.
+- **Bateria:** en directe, una actualització per esdeveniment (com a molt unes quantes per minut) és poc. Fora del directe, el widget de pròxims no cal que s'actualitzi més d'unes poques vegades l'hora.
 
 ## Monetització
 
