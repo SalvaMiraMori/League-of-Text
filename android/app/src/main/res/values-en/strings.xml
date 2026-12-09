@@ -120,4 +120,23 @@
         <item quantity="one">%d match</item>
         <item quantity="other">%d matches</item>
     </plurals>
+    <!-- Minimapa -->
+    <string name="map_title">Map</string>
+    <string name="map_description">Game map</string>
+    <string name="map_tower">Turret</string>
+    <string name="map_inhibitor">Inhibitor</string>
+    <string name="map_nexus">Nexus</string>
+    <string name="map_tower_destroyed">Turret destroyed</string>
+    <string name="map_inhibitor_destroyed">Inhibitor destroyed</string>
+    <string name="map_nexus_destroyed">Nexus destroyed</string>
+    <string name="map_lane_top">top</string>
+    <string name="map_lane_mid">mid</string>
+    <string name="map_lane_bot">bot</string>
+    <string name="map_with_lane">%1$s (%2$s)</string>
+    <string name="map_baron">Baron Nashor</string>
+    <string name="map_herald">Rift Herald</string>
+    <string name="map_voidgrubs">Voidgrubs</string>
+    <string name="map_scuttler">Rift Scuttler</string>
+    <string name="map_atakhan">Atakhan</string>
+    <string name="map_respawn">%1$s · respawns in %2$s</string>
 </resources>

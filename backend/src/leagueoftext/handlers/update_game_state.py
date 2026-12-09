@@ -26,13 +26,18 @@ CATCH_UP_LAG = timedelta(minutes=2)
 WINNER_ATTEMPTS_BEFORE_GUESS = 5
 
 sleep = time.sleep  # substituïble als tests
+monotonic = time.monotonic  # substituïble als tests
 
 
 def _poll_grid(game, game_id: str) -> int:
     """Llegeix l'estat de GRID unes quantes vegades durant l'execució. Retorna quantes."""
     polls = 0
+    started = monotonic()
     for attempt in range(grid.POLLS_PER_RUN):
         if attempt:
+            if monotonic() - started + grid.POLL_INTERVAL_S > grid.POLL_BUDGET_S:
+                # Una lectura lenta ha endarrerit l'execució: la següent ja la farà el minut vinent.
+                break
             sleep(grid.POLL_INTERVAL_S)
         window = grid.get_game_window(game_id, previous_frame=game.last_frame)
         polls += 1
@@ -40,6 +45,7 @@ def _poll_grid(game, game_id: str) -> int:
             frame = window["frames"][0]
             game.update_draft(window.get("draft"), frame.get("clockSeconds"))
             game.update_players(window.get("players"))
+            game.update_map(window.get("map"))
             game.update(frame)
         if game.ended:
             break

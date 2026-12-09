@@ -44,9 +44,15 @@ MAX_PAGES = 20
 LOL_TITLE_NAME = "league of legends"
 
 #: Quantes vegades llegeix l'estat ``UpdateGameState`` a cada execució (una per minut) i cada
-#: quants segons. 4 lectures + la del guanyador queden per sota del límit de 6/min per sèrie.
-POLLS_PER_RUN = 4
-POLL_INTERVAL_S = 10
+#: quants segons: 5 lectures igual d'espaiades (0, 12, 24, 36 i 48 s), sense el forat de 30 s
+#: de les 4 lectures cada 10 s d'abans. El límit d'Open Access és de 6 per minut i sèrie: queda
+#: una petició de marge per als reintents i per si dues execucions se solapen. La consulta del
+#: guanyador reaprofita l'última lectura (``STATE_CACHE_S``).
+POLLS_PER_RUN = 5
+POLL_INTERVAL_S = 12
+#: Una execució no comença cap lectura més tard d'aquests segons des del seu inici, perquè una
+#: resposta lenta de GRID no faci que se solapi amb l'execució del minut següent.
+POLL_BUDGET_S = 50
 
 #: Una lectura de Series State es reaprofita durant aquests segons (p. ex. per saber el
 #: guanyador just després d'haver vist que el joc ha acabat), per estalviar peticions.
@@ -115,6 +121,23 @@ query SeriesState($id: ID!) {
       startedAt
       clock { currentSeconds }
       titleVersion { name }
+      map { bounds { min { x y } max { x y } } }
+      structures {
+        id
+        type
+        side
+        destroyed
+        currentHealth
+        maxHealth
+        position { x y }
+        respawnClock { currentSeconds }
+      }
+      nonPlayerCharacters {
+        id
+        alive
+        position { x y }
+        respawnClock { currentSeconds }
+      }
       draftActions {
         sequenceNumber
         type
@@ -151,6 +174,8 @@ query SeriesState($id: ID!) {
             kdaRatio
             killParticipation
             unitKills { unitName count }
+            position { x y }
+            respawnClock { currentSeconds }
           }
         }
       }
@@ -615,6 +640,8 @@ def players_from_game(game: dict, blue: dict, red: dict) -> dict | None:
                     "visionScore": _number(player.get("visionScore")),
                     "cs": cs,
                     "alive": player.get("alive") is not False,
+                    # Segons que falten perquè reaparegui (0 si és viu): surt al costat del nivell.
+                    "respawnIn": _respawn_in(player) if player.get("alive") is False else 0,
                     "health": int(player.get("currentHealth") or 0),
                     "maxHealth": int(player.get("maxHealth") or 0),
                     "multikills": {
@@ -626,6 +653,97 @@ def players_from_game(game: dict, blue: dict, red: dict) -> dict | None:
             )
         result[side] = players
     return result
+
+
+#: Límits del mapa quan GRID no els dona (``map.bounds`` de la Clau de la Invocadora, comprovats
+#: amb la final de Worlds 2026): unitats del joc, origen a la base blava.
+DEFAULT_MAP_BOUNDS = {"minX": 0.0, "minY": -300.0, "maxX": 15000.0, "maxY": 14700.0}
+
+#: Tipus d'estructura de GRID → nom a Firestore (el mateix de les icones de l'app).
+STRUCTURE_TYPES = {"tower": "tower", "fortifier": "inhibitor", "base": "nexus"}
+
+
+def _xy(entity: dict) -> tuple[int, int] | None:
+    position = entity.get("position") or {}
+    try:
+        return int(round(float(position["x"]))), int(round(float(position["y"])))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _respawn_in(entity: dict) -> int:
+    return max(0, int(((entity.get("respawnClock") or {}).get("currentSeconds")) or 0))
+
+
+def map_bounds(game: dict) -> dict:
+    bounds = (game.get("map") or {}).get("bounds") or {}
+    low, high = bounds.get("min") or {}, bounds.get("max") or {}
+    try:
+        result = {"minX": float(low["x"]), "minY": float(low["y"]), "maxX": float(high["x"]), "maxY": float(high["y"])}
+    except (KeyError, TypeError, ValueError):
+        return dict(DEFAULT_MAP_BOUNDS)
+    if result["maxX"] <= result["minX"] or result["maxY"] <= result["minY"]:
+        return dict(DEFAULT_MAP_BOUNDS)
+    return result
+
+
+def map_from_game(game: dict, blue: dict, red: dict) -> dict | None:
+    """Estat del minimapa: estructures, monstres i jugadors amb la seva posició.
+
+    Retorna ``None`` si GRID no dona cap posició (p. ex. una resposta d'abans d'afegir-les a la
+    consulta). Les coordenades són enteres, en unitats del joc. Els jugadors porten només el seu
+    id: l'app hi posa el campió a partir de ``players`` (el mateix document o notificació).
+    Els que no tenen posició (Atakhan quan no ha sortit) no s'hi posen.
+    """
+    structures = []
+    for structure in game.get("structures") or []:
+        xy = _xy(structure)
+        if xy is None:
+            continue
+        item = {
+            "id": structure.get("id") or "",
+            "type": STRUCTURE_TYPES.get((structure.get("type") or "").lower(), "tower"),
+            "side": (structure.get("side") or "").lower(),
+            "x": xy[0],
+            "y": xy[1],
+            "destroyed": bool(structure.get("destroyed")),
+            "health": int(structure.get("currentHealth") or 0),
+            "maxHealth": int(structure.get("maxHealth") or 0),
+        }
+        if respawn := _respawn_in(structure):
+            item["respawnIn"] = respawn
+        structures.append(item)
+
+    monsters = []
+    for npc in game.get("nonPlayerCharacters") or []:
+        xy = _xy(npc)
+        if xy is None:
+            continue
+        item = {"id": npc.get("id") or "", "x": xy[0], "y": xy[1], "alive": bool(npc.get("alive"))}
+        if respawn := _respawn_in(npc):
+            item["respawnIn"] = respawn
+        monsters.append(item)
+
+    players = []
+    for side, team in (("blue", blue), ("red", red)):
+        for player in _ordered_players(team):
+            xy = _xy(player)
+            if xy is None:
+                continue
+            item = {
+                "playerId": str(player.get("id") or ""),
+                "side": side,
+                "x": xy[0],
+                "y": xy[1],
+                "alive": player.get("alive") is not False,
+            }
+            if respawn := _respawn_in(player):
+                item["respawnIn"] = respawn
+            players.append(item)
+
+    if not (structures or monsters or players):
+        return None
+    return {"bounds": map_bounds(game), "structures": structures, "monsters": monsters, "players": players}
 
 
 def game_to_window(state: dict, game: dict, previous_frame: dict | None = None) -> dict:
@@ -660,6 +778,8 @@ def game_to_window(state: dict, game: dict, previous_frame: dict | None = None) 
         "draft": draft_from_game(game, blue, red),
         # Tampoc: estadístiques de cada jugador (vegeu Game.update_players).
         "players": players_from_game(game, blue, red),
+        # Tampoc: posicions per al minimapa (vegeu Game.update_map).
+        "map": map_from_game(game, blue, red),
         "frames": [frame],
     }
 

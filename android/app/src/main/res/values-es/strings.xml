@@ -120,4 +120,23 @@
         <item quantity="one">%d partido</item>
         <item quantity="other">%d partidos</item>
     </plurals>
+    <!-- Minimapa -->
+    <string name="map_title">Mapa</string>
+    <string name="map_description">Mapa de la partida</string>
+    <string name="map_tower">Torre</string>
+    <string name="map_inhibitor">Inhibidor</string>
+    <string name="map_nexus">Nexo</string>
+    <string name="map_tower_destroyed">Torre destruida</string>
+    <string name="map_inhibitor_destroyed">Inhibidor destruido</string>
+    <string name="map_nexus_destroyed">Nexo destruido</string>
+    <string name="map_lane_top">superior</string>
+    <string name="map_lane_mid">central</string>
+    <string name="map_lane_bot">inferior</string>
+    <string name="map_with_lane">%1$s (%2$s)</string>
+    <string name="map_baron">Barón Nashor</string>
+    <string name="map_herald">Heraldo</string>
+    <string name="map_voidgrubs">Larvas del Vacío</string>
+    <string name="map_scuttler">Cangrejo del río</string>
+    <string name="map_atakhan">Atakhan</string>
+    <string name="map_respawn">%1$s · vuelve en %2$s</string>
 </resources>

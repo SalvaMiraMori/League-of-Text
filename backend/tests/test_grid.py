@@ -673,7 +673,7 @@ def test_players_from_game_has_the_stats_of_each_player():
         "items": [{"name": "Doran's Blade", "image": ""}, {"name": "Oracle Lens", "image": ""}],
         "kda": 15.0, "killParticipation": 78.9, "visionScore": 42.6,
         "cs": 225,  # 210 minions + 15 monstres (els guards no compten)
-        "alive": True, "health": 2132, "maxHealth": 4120, "multikills": {},
+        "alive": True, "respawnIn": 0, "health": 2132, "maxHealth": 4120, "multikills": {},
     }
     assert players["blue"][2]["multikills"] == {"2": 1}  # només les que han passat
     assert next(p for p in players["red"] if p["player"] == "Viper")["alive"] is False
@@ -740,3 +740,89 @@ def test_baron_power_plays_are_ordered_by_baron():
                                 {"id": "baronPowerPlay-2", "value": 6818}]}
     assert grid.baron_power_plays(team) == [1874, 2985, 6818]
     assert grid.baron_power_plays({}) == []
+
+
+# --------------------------------------------------------------------------- minimapa
+
+
+def with_map(game, bounds=True):
+    """Afegeix al joc les dades del minimapa, com les de la quarta partida de la final."""
+    game = copy.deepcopy(game)
+    if bounds:
+        game["map"] = {"bounds": {"min": {"x": 0.0, "y": -300.0}, "max": {"x": 15000.0, "y": 14700.0}}}
+    game["structures"] = [
+        {"id": "blue-turret-top-1", "type": "tower", "side": "blue", "destroyed": True, "currentHealth": 0,
+         "maxHealth": 5000, "position": {"x": 981.2, "y": 10441.0}, "respawnClock": {"currentSeconds": 0}},
+        {"id": "red-inhibitor-mid", "type": "fortifier", "side": "red", "destroyed": True, "currentHealth": 0,
+         "maxHealth": 3300, "position": {"x": 11593, "y": 11669}, "respawnClock": {"currentSeconds": 280}},
+        {"id": "blue-nexus", "type": "base", "side": "blue", "destroyed": False, "currentHealth": 5500,
+         "maxHealth": 5500, "position": {"x": 1572, "y": 1678}, "respawnClock": None},
+    ]
+    game["nonPlayerCharacters"] = [
+        {"id": "baron", "alive": False, "position": {"x": 5007, "y": 10471}, "respawnClock": {"currentSeconds": 299}},
+        {"id": "riftScuttlerTop", "alive": True, "position": {"x": 4400, "y": 9600}, "respawnClock": {"currentSeconds": 0}},
+        {"id": "thornboundAtakhan", "alive": False, "position": None, "respawnClock": {"currentSeconds": 0}},
+    ]
+    positions = {"Kiin": (12477, 13082, False, 61), "Chovy": (3810.4, 9702.6, True, 0), "Bin": (13074, 13662, True, 0)}
+    for t in game["teams"]:
+        for p in t["players"]:
+            if p["name"] in positions:
+                x, y, alive, respawn = positions[p["name"]]
+                p["position"] = {"x": x, "y": y}
+                p["alive"] = alive
+                p["respawnClock"] = {"currentSeconds": respawn}
+    return game
+
+
+def test_map_from_game_converts_positions_and_clocks():
+    game = with_map(game_state(4, clock=2575))
+    window = grid.game_to_window(state([game]), game)
+    game_map = window["map"]
+    assert game_map["bounds"] == {"minX": 0.0, "minY": -300.0, "maxX": 15000.0, "maxY": 14700.0}
+    assert game_map["structures"] == [
+        {"id": "blue-turret-top-1", "type": "tower", "side": "blue", "x": 981, "y": 10441, "destroyed": True,
+         "health": 0, "maxHealth": 5000},
+        {"id": "red-inhibitor-mid", "type": "inhibitor", "side": "red", "x": 11593, "y": 11669, "destroyed": True,
+         "health": 0, "maxHealth": 3300, "respawnIn": 280},
+        {"id": "blue-nexus", "type": "nexus", "side": "blue", "x": 1572, "y": 1678, "destroyed": False,
+         "health": 5500, "maxHealth": 5500},
+    ]
+    # Atakhan no té posició (no ha sortit): no s'hi posa.
+    assert game_map["monsters"] == [
+        {"id": "baron", "x": 5007, "y": 10471, "alive": False, "respawnIn": 299},
+        {"id": "riftScuttlerTop", "x": 4400, "y": 9600, "alive": True},
+    ]
+    # Els jugadors sense posició no hi surten; els morts porten el temps de reaparició.
+    assert game_map["players"] == [
+        {"playerId": "21335", "side": "blue", "x": 12477, "y": 13082, "alive": False, "respawnIn": 61},
+        {"playerId": "22958", "side": "blue", "x": 3810, "y": 9703, "alive": True},
+        {"playerId": "1001", "side": "red", "x": 13074, "y": 13662, "alive": True},
+    ]
+
+
+def test_map_without_bounds_uses_summoners_rift_defaults():
+    game = with_map(game_state(1, clock=600), bounds=False)
+    game_map = grid.map_from_game(game, game["teams"][1], game["teams"][0])
+    assert game_map["bounds"] == grid.DEFAULT_MAP_BOUNDS
+    game["map"] = {"bounds": {"min": {"x": 5, "y": 5}, "max": {"x": 5, "y": 5}}}  # límits impossibles
+    assert grid.map_from_game(game, game["teams"][1], game["teams"][0])["bounds"] == grid.DEFAULT_MAP_BOUNDS
+
+
+def test_map_is_none_without_positions():
+    game = game_state(1, clock=600)
+    assert grid.game_to_window(state([game]), game)["map"] is None
+
+
+def test_series_state_query_asks_for_map_fields():
+    query = grid.SERIES_STATE_QUERY
+    for field in ("map { bounds", "structures {", "nonPlayerCharacters {", "position { x y }", "respawnClock"):
+        assert field in query
+
+
+def test_dead_players_carry_their_respawn_time():
+    game = with_map(game_state(4, clock=2575))
+    players = grid.game_to_window(state([game]), game)["players"]
+    by_name = {p["player"]: p for p in players["blue"] + players["red"]}
+    assert by_name["Kiin"]["alive"] is False and by_name["Kiin"]["respawnIn"] == 61
+    assert by_name["Chovy"]["respawnIn"] == 0  # viu
+    assert by_name["Ruler"]["respawnIn"] == 0  # sense rellotge

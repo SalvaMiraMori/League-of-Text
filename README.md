@@ -57,13 +57,14 @@ La interfície s'inspira en l'app **Riot Mobile**: fons fosc, títols grans, fil
 - **Icones de Riot:** els objectius fan servir les icones del minimapa del joc (de CommunityDragon): baró, larves, herald, torres, inhibidors i nexe, a les files d'estadístiques dels equips, a la cronologia i al gràfic d'or. Les kills (espases creuades) fan servir la de l'historial de partides del client; l'or i el CS, icones pròpies vectorials (les de Riot són massa petites). Si no es poden baixar, surten les icones pròpies. Les que no tenen equivalent de Riot (plaques, nivell, visió…) es pinten amb el daurat de les icones del client perquè lliguin amb les de Riot.
 - **Objectius secundaris (GRID):** notificacions noves quan un equip mata larves del Buit (amb quantes: «GEN killed 2 Voidgrubs.», «… (3 in total).») i el herald; la primera torre ja tenia la seva. Al resum de cada equip hi ha dues files noves, **Plaques** (plaques de les torres exteriors fins al minut 14) i **Larves**. Quan un equip mata el baró o l'Elder, sota el nom de l'equip (a la capçalera de la partida) surt una pastilla lila (baró) o cian (Elder) amb la icona de Riot del monstre i el temps de buff que queda (3:00 i 2:30), mentre està actiu. A la cronologia, el resum de cada notificació emesa mentre un equip tenia el buff el mostra igual, amb el temps que quedava en aquell moment.
 - **Valor del baró (GRID):** a la pastilla del buff del baró, al costat del temps que queda, surt en daurat l'or que l'equip ha guanyat amb aquell baró fins ara («+1.2k», el *Baron power play* de GRID), que s'actualitza amb cada lectura. Quan s'acaba el buff (o la partida, si s'acaba abans) arriba una notificació amb el valor final: «GEN's Baron power play: +2,400 gold.». Si un equip té tots dos buffs, les pastilles van una sota l'altra (primer el baró i després l'Elder); les del vermell, en mirall, alineades a la dreta i amb la icona a la dreta.
+- **Minimapa (GRID):** al resum de la partida, una secció plegable «Mapa» amb el minimapa de la Clau de la Invocadora: les torres, els inhibidors i els nexes del color de cada equip (apagats si han caigut, i els inhibidors amb el temps que falta perquè tornin), els monstres de cada fossat (larves, herald, baró, el pròxim drac o l'Elder, Atakhan i els crancs), en gris i amb el compte enrere si no són vius, i la icona del campió de cada jugador viu on és, amb una vora del color de l'equip (els morts no hi surten; a la secció «Draft i jugadors», sobre la icona del campió i al costat del nivell, surt el temps que els falta per reaparèixer). Els jugadors llisquen d'una posició a la següent entre lectures. Tocant una icona, el seu nom. En una partida acabada, l'estat final sense jugadors; al detall de cada notificació, el mapa d'aquell moment. Per tenir el mapa més al dia, el backend llegeix GRID 5 vegades per minut (una cada 12 s) en lloc de 4.
 
 **Pendent**
 
 - Revocar i regenerar les credencials que encara són a l'historial del repositori antic (vegeu [`docs/CANVIS.md`](docs/CANVIS.md)).
 - Fer el desplegament definitiu del backend amb les credencials noves i comprovar-lo durant una jornada de competició real (amb GRID, quan Open Access hi afegeixi lligues; ara només té Worlds 2026).
 - Afegir tests de la interfície de l'app (ara només hi ha tests unitaris de lectura de dades i de lligues).
-- Més funcionalitats amb les dades de GRID (mapa d'estructures, estadístiques del torneig…), subscripció a equips i competicions, una cronologia en forma d'eix de temps vertical, widgets per a la pantalla d'inici (pròxims partits i partits en directe) i, en últim lloc, la monetització (anuncis amb AdMob i una subscripció de 0,99 €/mes per treure'ls; vegeu [`docs/MODEL_DE_NEGOCI.md`](docs/MODEL_DE_NEGOCI.md)): vegeu el [full de ruta](docs/FULL_DE_RUTA.md).
+- Més funcionalitats amb les dades de GRID (estadístiques del torneig…), subscripció a equips i competicions, una cronologia en forma d'eix de temps vertical, widgets per a la pantalla d'inici (pròxims partits i partits en directe) i, en últim lloc, la monetització (anuncis amb AdMob i una subscripció de 0,99 €/mes per treure'ls; vegeu [`docs/MODEL_DE_NEGOCI.md`](docs/MODEL_DE_NEGOCI.md)): vegeu el [full de ruta](docs/FULL_DE_RUTA.md).
 
 ## Arquitectura
 
@@ -92,7 +93,7 @@ flowchart LR
 | `MatchIsLive` | Comprova cada minut si el partit ha començat; quan comença, el passa a `live` i invoca `UpdateMatchState`. Si al cap de 6 h no ha començat, deixa de vigilar-lo. |
 | `UpdateMatchState` | Compta les victòries, envia el marcador i programa la partida següent, o tanca el partit (`completed`). |
 | `GameIsLive` | Espera que hi hagi dades en directe de la partida i la crea. |
-| `UpdateGameState` | Llegeix l'estat de la partida (GRID: 4 lectures per minut; LoL Esports: instantànies de 10 s), genera els esdeveniments, els desa i els envia. |
+| `UpdateGameState` | Llegeix l'estat de la partida (GRID: 5 lectures per minut, una cada 12 s; LoL Esports: instantànies de 10 s), genera els esdeveniments, els desa i els envia. |
 
 ## Estructura del repositori
 
@@ -182,7 +183,7 @@ La plantilla crea les sis Lambdes (Python 3.12, x86_64), la capa amb `firebase-a
 
 Variables opcionals: `DATA_SOURCE` (`grid` o `lolesports`, per defecte `grid`), `GRID_TITLE_ID` (si no, es consulta), `LEAGUES` (lligues separades per comes), `SCHEDULE_HORIZON_DAYS` (14), `WATCH_BEFORE_MINUTES` (60).
 
-Per explorar l'API de GRID sense desplegar res: `python backend/scripts/grid_explore.py --help`. Amb `fields` es veuen els camps que es poden demanar d'un tipus (p. ex. `GamePlayerStateLol`) i amb `cs <sèrie>`, els minions de cada jugador.
+Per explorar l'API de GRID sense desplegar res: `python backend/scripts/grid_explore.py --help`. Amb `fields` es veuen els camps que es poden demanar d'un tipus (p. ex. `GamePlayerStateLol`), amb `cs <sèrie>`, els minions de cada jugador, i amb `map <sèrie>`, les dades per al minimapa (posicions, rellotges de reaparició, habilitats i efectes actius de cada jugador).
 
 Per importar a Firestore partits que ja s'han jugat (p. ex. el Mundial 2026): `python backend/scripts/import_grid_series.py` (simulació) i després amb `--apply`. Si GRID no respon a temps amb alguna sèrie, l'script la torna a provar, continua amb la resta i al final diu com repetir les que han fallat. Vegeu [`docs/GRID_API.md`](docs/GRID_API.md#importar-partits-ja-jugats).
 

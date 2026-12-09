@@ -15,6 +15,7 @@ Exemples (des de ``backend/``)::
     python scripts/grid_explore.py detail 2881666 --out worlds_final.json
     python scripts/grid_explore.py fields GamePlayerStateLol    # camps d'un tipus de Series State
     python scripts/grid_explore.py cs 3012986                   # minions (CS) per jugador, si GRID els dona
+    python scripts/grid_explore.py map 3012986 --out mapa.json  # posicions i rellotges per al minimapa
 
 Límits d'Open Access: Central Data 20 peticions/minut; Series State 180/minut en total i
 6/minut per sèrie. L'script espera entre peticions per no passar-se'n.
@@ -236,12 +237,57 @@ query SeriesDetail($id: ID!) {
 }
 """
 
+# Dades per al minimapa (punt 7 del full de ruta): coordenades de jugadors, estructures i
+# monstres, límits del mapa, rellotges de reaparició, habilitats i efectes actius. Són camps
+# de l'esquema que encara no s'han demanat mai: aquesta consulta serveix per veure si arriben
+# plens a Open Access i en quina escala.
+MAP_STATE = """
+query MapState($id: ID!) {
+  seriesState(id: $id) {
+    id
+    finished
+    games {
+      sequenceNumber
+      finished
+      clock { currentSeconds ticking }
+      map { id name bounds { min { x y } max { x y } } }
+      structures {
+        id type side destroyed currentHealth maxHealth
+        position { x y }
+        respawnClock { currentSeconds ticking ticksBackwards }
+      }
+      nonPlayerCharacters {
+        id type side alive
+        position { x y }
+        respawnClock { currentSeconds ticking ticksBackwards }
+      }
+      teams {
+        side
+        players {
+          name
+          character { name }
+          position { x y }
+          ... on GamePlayerStateLol {
+            alive
+            forwardPercentage
+            respawnClock { currentSeconds ticking ticksBackwards }
+            abilities { id name ready }
+            statusEffects { id name quantity clock { currentSeconds } }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
 QUERIES = {
     "titles": TITLES,
     "tournaments": TOURNAMENTS,
     "series": SERIES,
     "result": SERIES_RESULT,
     "detail": SERIES_DETAIL,
+    "map": MAP_STATE,
 }
 
 # --------------------------------------------------------------------------- client
@@ -374,7 +420,7 @@ def run(args: argparse.Namespace):
         return graphql(url, TYPE_FIELDS, {"name": args.type_name})["__type"]
     if args.command == "cs":
         return graphql(SERIES_STATE_URL, PLAYER_CS, {"id": args.series_id})["seriesState"]
-    if args.command in ("result", "detail"):
+    if args.command in ("result", "detail", "map"):
         return graphql(SERIES_STATE_URL, QUERIES[args.command], {"id": args.series_id})["seriesState"]
     raise GridError(f"Ordre desconeguda: {args.command}")
 
@@ -412,11 +458,56 @@ def summarize(command: str, data) -> str:
                     lines.append(f"  {team['name'][:12]:<12} {player['name']:<10} {(player.get('character') or {}).get('name', ''):<14}"
                                  f" CS {cs:>4} {per_min:>9}  {kills}")
         return "\n".join(lines)
+    if command == "map" and data:
+        return summarize_map(data)
     if data is None:
         return "Sense dades (la sèrie no existeix o la clau no hi té accés)."
     teams = " - ".join(f"{t['name']} {t['score']}" for t in data["teams"])
     state = "acabada" if data["finished"] else "en directe" if data["started"] else "no començada"
     return f"Sèrie {data['id']} ({data['format']}, {state}, valid={data['valid']}): {teams}, {len(data['games'])} partides"
+
+
+def _xy(entity: dict) -> str:
+    pos = entity.get("position")
+    return f"({pos['x']:.0f}, {pos['y']:.0f})" if pos else "sense posició"
+
+
+def _clock(entity: dict) -> str:
+    clock = entity.get("respawnClock") or {}
+    return f" torna en {clock['currentSeconds']} s" if clock.get("currentSeconds") else ""
+
+
+def summarize_map(data: dict) -> str:
+    """Resum de ``map``: quins camps arriben plens i un exemple de cada capa."""
+    lines = []
+    for game in data["games"]:
+        seconds = (game.get("clock") or {}).get("currentSeconds") or 0
+        bounds = (game.get("map") or {}).get("bounds")
+        lines.append(f"Partida {game['sequenceNumber']} ({seconds // 60}:{seconds % 60:02d}"
+                     f"{', acabada' if game['finished'] else ''})"
+                     f"  mapa: {(game.get('map') or {}).get('name')}  límits: {bounds}")
+        structures = game.get("structures") or []
+        npcs = game.get("nonPlayerCharacters") or []
+        players = [(t["side"], p) for t in game["teams"] for p in t["players"]]
+        with_pos = lambda items: sum(1 for i in items if i.get("position"))
+        lines.append(f"  Amb posició: estructures {with_pos(structures)}/{len(structures)},"
+                     f" monstres {with_pos(npcs)}/{len(npcs)},"
+                     f" jugadors {with_pos([p for _, p in players])}/{len(players)}")
+        for s in structures:
+            if s["id"].endswith(("top-1", "nexus")) or "inhibitor" in s["id"]:
+                state = "destruïda" if s["destroyed"] else f"{s['currentHealth']}/{s['maxHealth']}"
+                lines.append(f"    {s['id']:<20} {_xy(s):<16} {state}{_clock(s)}")
+        for n in npcs:
+            lines.append(f"    {n['id']:<20} {_xy(n):<16} {'viu' if n['alive'] else 'mort'}{_clock(n)}")
+        for side, p in players:
+            abilities = ", ".join(f"{a['name']}{'' if a['ready'] else ' (no)'}" for a in p.get("abilities") or [])
+            effects = ", ".join(e["name"] for e in p.get("statusEffects") or [])
+            lines.append(f"    {side:<4} {p['name']:<10} {(p.get('character') or {}).get('name', ''):<12} {_xy(p):<16}"
+                         f" {'viu' if p.get('alive') else 'mort'}{_clock(p)}"
+                         f"  endavant {p.get('forwardPercentage', 0):.0f}%"
+                         + (f"  habilitats: {abilities}" if abilities else "")
+                         + (f"  efectes: {effects}" if effects else ""))
+    return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -436,7 +527,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--from", dest="date_from", default="2026-09-01T00:00:00Z")
     p.add_argument("--to", dest="date_to", default="2026-12-31T23:59:59Z")
 
-    for name, text in (("result", "Marcador i partides d'una sèrie"), ("detail", "Estat complet d'una sèrie")):
+    for name, text in (
+        ("result", "Marcador i partides d'una sèrie"),
+        ("detail", "Estat complet d'una sèrie"),
+        ("map", "Dades del minimapa: posicions, rellotges de reaparició, habilitats i efectes"),
+    ):
         p = sub.add_parser(name, parents=[common], help=text)
         p.add_argument("series_id")
 

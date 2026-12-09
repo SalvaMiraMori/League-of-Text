@@ -187,7 +187,7 @@ def test_scheduler_builds_arns():
 
 def test_full_match_flow_with_grid(env, monkeypatch):
     """El mateix recorregut amb GRID: Bo3 que GEN guanya 2-0, amb l'API de GRID simulada."""
-    from test_grid import BLG, GEN, game_state, series, state, with_draft
+    from test_grid import BLG, GEN, game_state, series, state, with_draft, with_map
 
     from leagueoftext import grid
 
@@ -237,12 +237,16 @@ def test_full_match_flow_with_grid(env, monkeypatch):
     assert env.pushes[-1] == "GEN vs BLG game 1 has just started!"
     assert len(env.store.games["777-1"]["draft"]["actions"]) == 12
 
-    # 6. UpdateGameState: primera sang i final del joc (4 lectures per execució com a màxim).
+    # 6. UpdateGameState: primera sang i final del joc (grid.POLLS_PER_RUN lectures per execució com a màxim).
     # A la mateixa lectura arriben el draft complet i la primera sang: el draft surt primer i un sol cop.
-    current["state"] = state([with_draft(game_state(1, clock=400, blue_kills={"Chovy": 1}))],
+    current["state"] = state([with_map(with_draft(game_state(1, clock=400, blue_kills={"Chovy": 1})))],
                              updated="2099-01-01T10:17:00.000Z", series_id="777")
     result = update_game_state.lambda_handler(env.polling["UpdateGameState-777-1"], CONTEXT)
     assert result["windows"] == grid.POLLS_PER_RUN and result["winner"] is None
+    # El mapa es desa al joc i viatja amb la notificació de la primera sang.
+    assert env.store.games["777-1"]["map"]["monsters"][0]["id"] == "baron"
+    first_blood = next(n for n in env.store.notifications.values() if n["type"] == "first_blood")
+    assert first_blood["map"]["players"][1]["playerId"] == "22958"
     assert env.pushes[-2].startswith("Draft complete! (patch 16.20)\nGEN: Olaf (Kiin), Lee Sin (Canyon)")
     assert env.pushes[-1] == "Chovy got the first blood!\nChovy got a kill."
     assert env.store.games["777-1"]["draft"]["complete"] is True
@@ -271,3 +275,28 @@ def test_full_match_flow_with_grid(env, monkeypatch):
     assert env.store.matches["777"]["winnerId"] == GEN
     assert env.pushes[-1] == "GEN  2 - 0  BLG\nGEN WINS THE MATCH!"
     assert BLG in env.store.matches["777"]["score"]
+
+
+def test_grid_polls_stop_when_the_run_is_late(monkeypatch):
+    """Si una resposta de GRID tarda, no es comença cap lectura passat ``POLL_BUDGET_S``."""
+    from leagueoftext import grid
+
+    clock = {"now": 0.0}
+    reads = []
+
+    def slow_window(game_id, previous_frame=None):
+        reads.append(clock["now"])
+        clock["now"] += 15  # cada lectura tarda 15 s
+        return None
+
+    monkeypatch.setattr(grid, "get_game_window", slow_window)
+    monkeypatch.setattr(update_game_state, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(update_game_state, "sleep", lambda seconds: clock.__setitem__("now", clock["now"] + seconds))
+    game = SimpleNamespace(last_frame={}, ended=False)
+    assert update_game_state._poll_grid(game, "777-1") == 2
+    assert reads == [0, 27]  # la tercera començaria al segon 54
+
+    clock["now"], reads[:] = 0.0, []
+    monkeypatch.setattr(grid, "get_game_window", lambda game_id, previous_frame=None: reads.append(clock["now"]))
+    assert update_game_state._poll_grid(game, "777-1") == grid.POLLS_PER_RUN
+    assert reads == [0, 12, 24, 36, 48]

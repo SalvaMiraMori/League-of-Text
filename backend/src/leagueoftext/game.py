@@ -184,6 +184,8 @@ class GameEvent:
     stats: dict
     #: Estat de cada jugador en el moment de l'esdeveniment (vegeu :meth:`Game.update_players`).
     players: Optional[dict] = None
+    #: Minimapa en el moment de l'esdeveniment (vegeu :meth:`Game.update_map`).
+    map: Optional[dict] = None
 
     @property
     def playing_time(self) -> str:
@@ -209,6 +211,8 @@ class GameEvent:
         }
         if self.players:
             data["players"] = self.players
+        if self.map:
+            data["map"] = self.map
         return data
 
     def push_title(self) -> str:
@@ -372,6 +376,9 @@ class Game:
         #: Fins a quin temps de joc (segons) té cada equip el buff del baró o de l'Elder:
         #: ``{"blue": {"baron": 1620}}``. Vegeu :meth:`_start_buff` i :meth:`current_stats`.
         self.buffs: dict[str, dict[str, int]] = {}
+        #: Minimapa de l'última lectura (només GRID): ``{"bounds": {...}, "structures": [...],
+        #: "monsters": [...], "players": [...]}``. Vegeu :func:`grid.map_from_game`.
+        self.map: Optional[dict] = None
 
     # ------------------------------------------------------------------ creació / persistència
 
@@ -400,6 +407,7 @@ class Game:
         game.player_roles = dict(player_roles or {})
         game._set_draft(window.get("draft"))
         game.update_players(window.get("players"))
+        game.update_map(window.get("map"))
         number = f"game {game_number} " if game_number > 0 else ""
         title = f"{teams[BLUE].name} vs {teams[RED].name} {number}"
 
@@ -448,6 +456,7 @@ class Game:
         game.gold_timeline = list(data.get("goldTimeline") or [])
         game.plates = {side: int(n) for side, n in (data.get("plates") or {}).items()}
         game.buffs = {side: {k: int(v) for k, v in (b or {}).items()} for side, b in (data.get("buffs") or {}).items()}
+        game.map = data.get("map")
         return game
 
     def to_dict(self) -> dict:
@@ -474,6 +483,7 @@ class Game:
             "goldTimeline": self.gold_timeline,
             "plates": self.plates,
             "buffs": self.buffs,
+            "map": self.map,
         }
 
     @property
@@ -579,6 +589,16 @@ class Game:
                 if pick.get("playerId") and pick.get("role"):
                     known[pick["playerId"]] = pick["role"]
         self.players = {side: order_picks(list(players.get(side) or []), known) for side in SIDES}
+
+    def update_map(self, game_map: dict | None) -> None:
+        """Desa el minimapa més recent (posicions d'estructures, monstres i jugadors).
+
+        Com :meth:`update_players`, es crida abans de :meth:`update` perquè les notificacions
+        d'una lectura portin el mapa d'aquella lectura. Una lectura sense posicions no esborra
+        l'últim mapa conegut.
+        """
+        if game_map:
+            self.map = game_map
 
     # ------------------------------------------------------------------ actualització
 
@@ -911,6 +931,7 @@ class Game:
             red_team=self.teams[RED].name,
             stats=self.current_stats(),
             players=None if event_type in NO_PLAYERS_EVENTS else self.players,
+            map=None if event_type in NO_PLAYERS_EVENTS else self.map,
         )
         log.info("[%s] %s %s", self.game_id, event.playing_time, text.replace("\n", " | "))
         self.pending.append(event)

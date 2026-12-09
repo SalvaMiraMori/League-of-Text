@@ -124,4 +124,23 @@
         <item quantity="one">%d partit</item>
         <item quantity="other">%d partits</item>
     </plurals>
+    <!-- Minimapa -->
+    <string name="map_title">Mapa</string>
+    <string name="map_description">Mapa de la partida</string>
+    <string name="map_tower">Torre</string>
+    <string name="map_inhibitor">Inhibidor</string>
+    <string name="map_nexus">Nexe</string>
+    <string name="map_tower_destroyed">Torre destruïda</string>
+    <string name="map_inhibitor_destroyed">Inhibidor destruït</string>
+    <string name="map_nexus_destroyed">Nexe destruït</string>
+    <string name="map_lane_top">dalt</string>
+    <string name="map_lane_mid">mig</string>
+    <string name="map_lane_bot">baix</string>
+    <string name="map_with_lane">%1$s (%2$s)</string>
+    <string name="map_baron">Baró Nashor</string>
+    <string name="map_herald">Herald</string>
+    <string name="map_voidgrubs">Larves del Buit</string>
+    <string name="map_scuttler">Cranc del riu</string>
+    <string name="map_atakhan">Atakhan</string>
+    <string name="map_respawn">%1$s · torna en %2$s</string>
 </resources>

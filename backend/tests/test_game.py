@@ -378,3 +378,34 @@ def test_baron_power_play_without_grid_values_is_silent(window, make_frame):
     game.update(make_frame(ts(1700), blue=grid_team(barons=1), red=grid_team(offset=5)))
     assert "power play" not in " ".join(texts(game.drain_events()))
     assert game.buffs.get("blue") == {}
+
+
+def _map(x=1000, alive=True):
+    return {"bounds": {"minX": 0, "minY": -300, "maxX": 15000, "maxY": 14700},
+            "structures": [{"id": "blue-nexus", "type": "nexus", "side": "blue", "x": 1572, "y": 1678,
+                            "destroyed": False, "health": 5500, "maxHealth": 5500}],
+            "monsters": [{"id": "baron", "x": 5007, "y": 10471, "alive": alive}],
+            "players": [{"playerId": "p1", "side": "blue", "x": x, "y": 2000, "alive": True}]}
+
+
+def test_map_is_saved_and_sent_with_each_notification(window, make_frame, make_team):
+    window = dict(window, map=_map(x=500))
+    game, events = start(window)
+    assert game.map["players"][0]["x"] == 500
+    assert events[0].map is None and "map" not in events[0].to_firestore()  # l'inici no porta mapa
+
+    game.update_map(_map(x=4000, alive=False))
+    game.update(make_frame("2026-11-14T08:05:00.000Z", blue=make_team(kills={1: 1})))
+    event = game.drain_events()[0]
+    assert event.to_firestore()["map"]["players"][0]["x"] == 4000
+    assert event.map["monsters"][0]["alive"] is False
+
+    game.update_map(None)  # una lectura sense posicions no esborra el mapa
+    assert game.map["players"][0]["x"] == 4000
+
+
+def test_map_roundtrip(window):
+    game, _ = start(dict(window, map=_map()))
+    data = json.loads(json.dumps(game.to_dict()))
+    assert Game.from_dict(data).map == game.map
+    assert Game.from_dict({**data, "map": None}).map is None

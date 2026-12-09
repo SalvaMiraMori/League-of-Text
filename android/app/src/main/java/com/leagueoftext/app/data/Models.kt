@@ -154,6 +154,8 @@ data class Game(
     val players: GamePlayers? = null,
     /** Or de cada equip un cop per minut de joc (camp `goldTimeline`), per al gràfic d'or. */
     val goldTimeline: List<GoldPoint> = emptyList(),
+    /** Minimapa de l'última lectura (només amb GRID): estructures, monstres i jugadors. */
+    val map: GameMap? = null,
 )
 
 /** Or total de cada equip en un moment de la partida (un punt del gràfic d'or). */
@@ -306,6 +308,10 @@ data class PlayerStats(
     val maxHealth: Int = 0,
     /** Multikills fetes: mida (2 = doble… 5 = pentakill) -> quantes. */
     val multikills: Map<Int, Int> = emptyMap(),
+    /** Id del jugador a GRID: relaciona el jugador amb la seva posició al minimapa ([MapPlayer]). */
+    val playerId: String = "",
+    /** Segons que falten perquè reaparegui si és mort (només GRID; 0 si és viu o no se sap). */
+    val respawnIn: Int = 0,
 ) {
     val roleLabel: String get() = positionLabel(role)
     val kdaLabel: String get() = "$kills/$deaths/$assists"
@@ -427,6 +433,8 @@ data class GameEvent(
     val players: GamePlayers? = null,
     /** Temps de joc de la notificació en segons (el mateix que [playingTime]). */
     val playingSeconds: Int = 0,
+    /** Minimapa en el moment de la notificació (només amb GRID). */
+    val map: GameMap? = null,
 ) {
     /**
      * Si la notificació té resum (estadístiques i jugadors) per desplegar. El draft i l'inici de la
@@ -440,3 +448,131 @@ data class GameEvent(
             else -> true
         }
 }
+
+// ------------------------------------------------------------------------------------------ minimapa
+
+/**
+ * Límits del mapa en unitats del joc (camp `map.bounds`). L'origen és a la base blava (a baix a
+ * l'esquerra) i la `y` creix cap amunt, al revés que a la pantalla.
+ */
+data class MapBounds(val minX: Float, val minY: Float, val maxX: Float, val maxY: Float) {
+    /** Posició a la imatge del mapa, de 0 a 1 en cada eix (0, 0: a dalt a l'esquerra). */
+    fun fraction(x: Int, y: Int): Pair<Float, Float> = Pair(
+        ((x - minX) / (maxX - minX)).coerceIn(0f, 1f),
+        (1f - (y - minY) / (maxY - minY)).coerceIn(0f, 1f),
+    )
+
+    companion object {
+        /** Els de la Clau de la Invocadora segons GRID (final de Worlds 2026), si no n'arriben. */
+        val SUMMONERS_RIFT = MapBounds(0f, -300f, 15000f, 14700f)
+    }
+}
+
+enum class StructureType { TOWER, INHIBITOR, NEXUS;
+
+    companion object {
+        fun from(value: String?): StructureType = when (value) {
+            "inhibitor" -> INHIBITOR
+            "nexus" -> NEXUS
+            else -> TOWER
+        }
+    }
+}
+
+/** Torre, inhibidor o nexe. [side] és el propietari; [respawnIn], els segons perquè torni (inhibidors). */
+data class MapStructure(
+    val id: String,
+    val type: StructureType,
+    val side: EventSide?,
+    val x: Int,
+    val y: Int,
+    val destroyed: Boolean,
+    val health: Int = 0,
+    val maxHealth: Int = 0,
+    val respawnIn: Int = 0,
+)
+
+/** Monstre neutral amb el seu id de GRID (`baron`, `oceanDrake`, `voidGrub1`…). */
+data class MapMonster(val id: String, val x: Int, val y: Int, val alive: Boolean, val respawnIn: Int = 0) {
+    val kind: MonsterKind get() = MonsterKind.from(id)
+
+    /** Element del drac («ocean»…) si és un drac elemental (`oceanDrake`), o `null`. */
+    val dragonType: String? get() = if (kind == MonsterKind.DRAKE) id.removeSuffix("Drake").lowercase() else null
+}
+
+enum class MonsterKind { BARON, HERALD, VOIDGRUB, ATAKHAN, ELDER, DRAKE, SCUTTLER, OTHER;
+
+    companion object {
+        fun from(id: String): MonsterKind = when {
+            id == "baron" -> BARON
+            id == "riftHerald" -> HERALD
+            id.startsWith("voidGrub") -> VOIDGRUB
+            id.contains("atakhan", ignoreCase = true) -> ATAKHAN
+            id == "elderDragon" -> ELDER
+            id.endsWith("Drake") -> DRAKE
+            id.startsWith("riftScuttler") -> SCUTTLER
+            else -> OTHER
+        }
+    }
+}
+
+/** Posició d'un jugador. El campió surt de `players` (el mateix document o notificació) per [playerId]. */
+data class MapPlayer(
+    val playerId: String,
+    val side: EventSide,
+    val x: Int,
+    val y: Int,
+    val alive: Boolean,
+    val respawnIn: Int = 0,
+)
+
+/** Minimapa d'un moment de la partida (camp `map` del joc o d'una notificació, vegeu `grid.map_from_game`). */
+data class GameMap(
+    val bounds: MapBounds,
+    val structures: List<MapStructure>,
+    val monsters: List<MapMonster>,
+    val players: List<MapPlayer>,
+) {
+    /**
+     * Monstres que es dibuixen al mapa: un per fossat i els que no comparteixen lloc.
+     *
+     * * **Fossat del baró:** les larves mentre en queda alguna, el herald si és viu, el baró si és
+     *   viu i, si no hi ha cap monstre viu, el que torna a sortir (primer el baró), amb el compte enrere.
+     * * **Fossat del drac:** l'Elder o el drac elemental que és viu; si no, el que torna a sortir.
+     *   GRID té una entrada per element: la que té el rellotge en marxa és el pròxim drac.
+     * * **Atakhan i crancs:** si són vius o han de tornar a sortir.
+     *
+     * Els que ja no tornaran (rellotge a 0 i morts) no surten.
+     */
+    fun visibleMonsters(): List<MapMonster> {
+        fun alive(kind: MonsterKind) = monsters.filter { it.kind == kind && it.alive }
+        fun respawning(kind: MonsterKind) = monsters.filter { it.kind == kind && !it.alive && it.respawnIn > 0 }
+        val baronPit = alive(MonsterKind.VOIDGRUB).firstOrNull()
+            ?: alive(MonsterKind.HERALD).firstOrNull()
+            ?: alive(MonsterKind.BARON).firstOrNull()
+            ?: respawning(MonsterKind.BARON).firstOrNull()
+            ?: respawning(MonsterKind.HERALD).firstOrNull()
+        val dragonPit = alive(MonsterKind.ELDER).firstOrNull()
+            ?: alive(MonsterKind.DRAKE).firstOrNull()
+            ?: (respawning(MonsterKind.ELDER) + respawning(MonsterKind.DRAKE)).minByOrNull { it.respawnIn }
+        val others = monsters.filter {
+            it.kind in setOf(MonsterKind.ATAKHAN, MonsterKind.SCUTTLER) && (it.alive || it.respawnIn > 0)
+        }
+        return listOfNotNull(baronPit, dragonPit) + others
+    }
+
+    /** Larves del Buit que queden vives (es dibuixen com una sola icona amb el número). */
+    val voidGrubsAlive: Int get() = monsters.count { it.kind == MonsterKind.VOIDGRUB && it.alive }
+}
+
+/** Carril d'una estructura de l'id de GRID (`blue-turret-top-1` → «top»), o `null` (nexe, torres del nexe). */
+fun structureLane(id: String): String? = id.split('-').firstOrNull { it in setOf("top", "mid", "bot") }
+
+/**
+ * Versió de Data Dragon d'una icona (`…/cdn/16.20.1/img/champion/Ahri.png` → «16.20.1»), per baixar
+ * la imatge del minimapa de la mateixa versió. `null` si l'adreça no en té.
+ */
+fun ddragonVersion(url: String): String? = DDRAGON_VERSION.find(url)?.groupValues?.get(1)
+
+private val DDRAGON_VERSION = Regex("""/cdn/(\d+\.\d+\.\d+)/""")
+
