@@ -301,9 +301,12 @@ def refresh_competition(competition_id: str) -> Optional[dict]:
         return None
     games = {m["esportsMatchId"]: competition_games(m["esportsMatchId"]) for m in matches if m.get("state") != SCHEDULED}
     competition = next((m["competition"] for m in matches if m.get("competition")), {"id": competition_id})
-    doc, teams = competitions.build_competition(competition, matches, games)
-
     ref = db().collection(COMPETITIONS).document(competition_id)
+    # Dades del torneig de GRID (properes competicions): fases sense partits, logotip i data final.
+    snapshot = ref.get()
+    tournament = (snapshot.to_dict() or {}).get("tournament") if snapshot.exists else None
+    doc, teams = competitions.build_competition(competition, matches, games, tournament)
+
     existing = {snap.id for snap in ref.collection(TEAMS).select([]).stream()}
     batch, count = db().batch(), 0
 
@@ -324,6 +327,48 @@ def refresh_competition(competition_id: str) -> Optional[dict]:
         batch.commit()
     log.info("Competició %s actualitzada: %d partits, %d equips", competition_id, len(matches), len(teams))
     return doc
+
+
+def competition_has_matches(competition_id: str) -> bool:
+    """Si hi ha algun partit desat d'aquesta competició (llegeix un sol document)."""
+    query = _where(db().collection(MATCHES), "competitionId", "==", competition_id).select([]).limit(1)
+    return any(True for _ in query.stream())
+
+
+#: Resultats de :func:`save_upcoming_competition`.
+COMPETITION_CREATED = "created"
+COMPETITION_UPDATED = "updated"
+COMPETITION_UNCHANGED = "unchanged"
+#: La competició ja té partits: s'han desat les dades del torneig i cal recalcular-la (refresh_competition).
+COMPETITION_NEEDS_REFRESH = "needs_refresh"
+
+
+def save_upcoming_competition(info: dict) -> str:
+    """Desa una competició de :func:`grid.upcoming_competitions` a ``Competitions/{id}``.
+
+    * Si encara no té cap partit, el document surt del torneig (:func:`competitions.upcoming_competition`):
+      dates, logotip i fases, sense classificació. Només s'escriu si ha canviat.
+    * Si ja en té, el document el calcula :func:`refresh_competition` a partir dels partits: aquí
+      només s'hi afegeix el camp ``tournament`` (si ha canviat) i es retorna ``needs_refresh``.
+    """
+    competition = info["competition"]
+    tournament = info["tournament"]
+    ref = db().collection(COMPETITIONS).document(competition["id"])
+    snapshot = ref.get()
+    existing = snapshot.to_dict() if snapshot.exists else None
+
+    if competition_has_matches(competition["id"]):
+        if existing and existing.get("tournament") == tournament:
+            return COMPETITION_UNCHANGED
+        ref.set({"tournament": tournament, "updatedAt": firestore.SERVER_TIMESTAMP}, merge=True)
+        return COMPETITION_NEEDS_REFRESH
+
+    doc = competitions.upcoming_competition(competition, info.get("league") or {}, tournament)
+    if existing and all(existing.get(key) == value for key, value in doc.items()):
+        return COMPETITION_UNCHANGED
+    ref.set({**doc, "updatedAt": firestore.SERVER_TIMESTAMP})
+    log.info("Propera competició %s desada (%d fases)", competition["id"], len(doc["phases"]))
+    return COMPETITION_CREATED if existing is None else COMPETITION_UPDATED
 
 
 def refresh_competition_of(match_id: str) -> None:

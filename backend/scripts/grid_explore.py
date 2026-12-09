@@ -10,6 +10,8 @@ Exemples (des de ``backend/``)::
 
     python scripts/grid_explore.py titles
     python scripts/grid_explore.py tournaments --name World
+    python scripts/grid_explore.py upcoming                     # partits futurs de LoL, per competició
+    python scripts/grid_explore.py upcoming --days 180
     python scripts/grid_explore.py series --title-id <id de LoL> --tournament World
     python scripts/grid_explore.py result 2881666
     python scripts/grid_explore.py detail 2881666 --out worlds_final.json
@@ -25,8 +27,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
@@ -113,6 +117,35 @@ query TournamentSeries(
         }
         streams { url }
         productServiceLevels { productName serviceLevel }
+      }
+    }
+  }
+}
+"""
+
+# Tots els partits futurs de LoL, de qualsevol torneig (ordre ``upcoming``).
+UPCOMING = """
+query Upcoming($titleId: ID!, $from: String!, $to: String!, $after: String) {
+  allSeries(
+    first: 50
+    after: $after
+    filter: {
+      titleIds: { in: [$titleId] }
+      types: [ESPORTS]
+      startTimeScheduled: { gte: $from, lte: $to }
+    }
+    orderBy: StartTimeScheduled
+    orderDirection: ASC
+  ) {
+    totalCount
+    pageInfo { hasNextPage endCursor }
+    edges {
+      node {
+        id
+        startTimeScheduled
+        format { nameShortened }
+        tournament { id name nameShortened parent { id name } }
+        teams { baseInfo { id name nameShortened } }
       }
     }
   }
@@ -285,6 +318,7 @@ QUERIES = {
     "titles": TITLES,
     "tournaments": TOURNAMENTS,
     "series": SERIES,
+    "upcoming": UPCOMING,
     "result": SERIES_RESULT,
     "detail": SERIES_DETAIL,
     "map": MAP_STATE,
@@ -395,6 +429,104 @@ def _type_name(t: dict | None) -> str:
     return t.get("name") or "?"
 
 
+# --------------------------------------------------------------------------- partits futurs
+
+LOL_TITLE_NAME = "league of legends"
+
+
+def lol_title_id(explicit: str | None = None) -> str:
+    """Id de LoL: ``--title-id``, la variable ``GRID_TITLE_ID`` o la consulta ``titles``."""
+    configured = explicit or os.environ.get("GRID_TITLE_ID", "").strip()
+    if configured:
+        return configured
+    for title in graphql(CENTRAL_DATA_URL, TITLES)["titles"]:
+        if (title.get("name") or "").strip().lower() == LOL_TITLE_NAME:
+            return str(title["id"])
+    raise GridError("No s'ha trobat el títol League of Legends a GRID.")
+
+
+def backend_rules():
+    """``(league_for, competition_for, lligues seguides)`` del backend, o ``None`` si no es pot
+    importar (p. ex. si falta alguna dependència). Així l'ordre ``upcoming`` aplica exactament
+    les mateixes regles que ``GetScheduledMatches`` per decidir de quina lliga és cada partit."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    try:
+        from leagueoftext import config, grid as backend_grid
+        from leagueoftext.competitions import competition_for
+    except Exception:  # noqa: BLE001 - qualsevol error d'importació: es mostra sense aquesta informació
+        return None
+    return backend_grid.league_for, competition_for, config.leagues()
+
+
+def root_tournament(name: str) -> str:
+    """``"LCK - 2027 (Split 1: Regular Season)"`` → ``"LCK - 2027"``."""
+    return re.sub(r"\s*\(.*\)\s*$", "", name or "").strip() or "(sense torneig)"
+
+
+def upcoming_series(days: int, title_id: str | None = None, now: datetime | None = None) -> list[dict]:
+    """Partits de LoL programats des d'ara fins d'aquí a ``days`` dies.
+
+    A cada partit s'hi afegeix ``followedLeague`` (la lliga seguida a què pertany segons el backend,
+    o ``None``) i ``competition`` (el nom de la competició que veuria l'app).
+    """
+    now = now or datetime.now(timezone.utc)
+    variables = {
+        "titleId": lol_title_id(title_id),
+        "from": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "to": (now + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    series = paginate(CENTRAL_DATA_URL, UPCOMING, "allSeries", variables)
+    rules = backend_rules()
+    for item in series:
+        tournament = item.get("tournament") or {}
+        if rules is None:
+            item["followedLeague"] = None
+            item["competition"] = root_tournament(tournament.get("name"))
+            continue
+        league_for, competition_for, leagues = rules
+        league = league_for(tournament, leagues)
+        item["followedLeague"] = league
+        item["competition"] = (
+            competition_for(league, item["startTimeScheduled"], tournament.get("name", ""))["name"]
+            if league
+            else root_tournament(tournament.get("name"))
+        )
+    return series
+
+
+def summarize_upcoming(data: list[dict], days: int, now: datetime | None = None) -> str:
+    """Partits futurs agrupats per competició, amb la lliga seguida (o un avís si no ho és)."""
+    if not data:
+        return f"No hi ha cap partit de LoL programat a GRID en els pròxims {days} dies."
+    now = now or datetime.now(timezone.utc)
+    horizon = now + timedelta(days=14)
+    groups: dict[str, list[dict]] = {}
+    for item in data:
+        groups.setdefault(item["competition"], []).append(item)
+
+    lines = []
+    for competition, items in groups.items():
+        league = items[0]["followedLeague"]
+        first, last = items[0]["startTimeScheduled"][:10], items[-1]["startTimeScheduled"][:10]
+        status = (f"lliga seguida: {league}" if league
+                  else "no és de cap lliga seguida (LEAGUES): el backend no el programarà")
+        lines.append(f"\n{competition}  ·  {len(items)} partits  ·  {first} → {last}  ·  {status}")
+        for item in items:
+            when = datetime.strptime(item["startTimeScheduled"][:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+            teams = " vs ".join(
+                (t.get("baseInfo") or {}).get("nameShortened") or (t.get("baseInfo") or {}).get("name") or "TBD"
+                for t in item.get("teams") or []
+            ) or "equips per decidir"
+            phase = (item.get("tournament") or {}).get("nameShortened") or ""
+            soon = "  ← el backend ja el programa" if league and when <= horizon else ""
+            lines.append(f"  {item['id']:>8}  {when:%Y-%m-%d %H:%M} UTC  {(item.get('format') or {}).get('nameShortened', ''):<4}"
+                         f"  {teams:<20} {phase}{soon}")
+    followed = sum(1 for item in data if item["followedLeague"])
+    lines.append(f"\n{len(data)} partits en {len(groups)} competicions ({followed} de lligues seguides)."
+                 f" El backend programa els dels pròxims 14 dies.")
+    return "\n".join(lines).lstrip("\n")
+
+
 # --------------------------------------------------------------------------- ordres
 
 
@@ -415,6 +547,8 @@ def run(args: argparse.Namespace):
                 "to": args.date_to,
             },
         )
+    if args.command == "upcoming":
+        return upcoming_series(args.days, args.title_id)
     if args.command == "fields":
         url = CENTRAL_DATA_URL if args.central else SERIES_STATE_URL
         return graphql(url, TYPE_FIELDS, {"name": args.type_name})["__type"]
@@ -425,7 +559,7 @@ def run(args: argparse.Namespace):
     raise GridError(f"Ordre desconeguda: {args.command}")
 
 
-def summarize(command: str, data) -> str:
+def summarize(command: str, data, days: int = 90) -> str:
     """Resum curt per pantalla; el JSON complet va a ``--out``."""
     if command == "titles":
         return "\n".join(f"{t['id']:>4}  {t['name']} ({t['nameShortened']})" for t in data)
@@ -441,6 +575,8 @@ def summarize(command: str, data) -> str:
             teams = " vs ".join(p["baseInfo"].get("nameShortened") or p["baseInfo"]["name"] for p in s["teams"])
             lines.append(f"{s['id']:>8}  {s['startTimeScheduled']}  {s['format']['nameShortened']:<4}  {teams}  · {s['tournament']['name']}")
         return "\n".join(lines) + f"\n{len(data)} sèries"
+    if command == "upcoming":
+        return summarize_upcoming(data, days)
     if command == "fields":
         if not data:
             return "Aquest tipus no existeix a l'esquema."
@@ -521,6 +657,10 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("tournaments", parents=[common], help="Cerca tornejos pel nom")
     p.add_argument("--name", default="World")
 
+    p = sub.add_parser("upcoming", parents=[common], help="Partits futurs de LoL de tots els tornejos, per competició")
+    p.add_argument("--days", type=int, default=90, help="Quants dies endavant (per defecte, 90)")
+    p.add_argument("--title-id", help="Id de LoL (si no, GRID_TITLE_ID o es consulta a GRID)")
+
     p = sub.add_parser("series", parents=[common], help="Llista les sèries d'un torneig")
     p.add_argument("--title-id", required=True, help="Id de LoL obtingut amb 'titles'")
     p.add_argument("--tournament", default="World", help="Text que ha de contenir el nom del torneig")
@@ -549,7 +689,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    print(summarize(args.command, data))
+    print(summarize(args.command, data, getattr(args, "days", 90)))
     if args.out:
         Path(args.out).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"Resposta completa desada a {args.out}")

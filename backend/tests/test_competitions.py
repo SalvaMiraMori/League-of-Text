@@ -302,3 +302,51 @@ def test_swiss_rounds_grouped_by_record():
     ]
     phase = competitions.build_phases(r1 + r2)[0]
     assert phase["format"] == SWISS and [r["section"] for r in phase["rounds"]] == ["swiss"] * 3
+
+
+# --------------------------------------------------------------------------- properes competicions
+
+TOURNAMENT = {
+    "id": "10", "logoUrl": "https://cdn/lck", "startTime": "2027-01-14T00:00:00Z", "endTime": "2027-04-20T23:59:59Z",
+    "phases": [
+        {"id": "11", "name": "Groups", "startTime": "2027-01-14T00:00:00Z", "endTime": "2027-02-20T23:59:59Z"},
+        {"id": "12", "name": "Playoffs", "startTime": "2027-02-25T00:00:00Z", "endTime": "2027-04-20T23:59:59Z"},
+    ],
+}
+
+
+def test_upcoming_competition_document():
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 9, tzinfo=timezone.utc)
+    doc = competitions.upcoming_competition({"id": "lck-2027", "name": "LCK 2027"},
+                                            {"name": "LCK", "slug": "lck", "image": ""}, TOURNAMENT, now)
+    assert doc["state"] == competitions.UPCOMING and doc["matches"] == 0 and doc["teams"] == []
+    assert doc["league"]["image"] == "https://cdn/lck"  # el logotip del torneig
+    assert doc["startTime"] == "2027-01-14T00:00:00Z" and doc["endTime"] == "2027-04-20T23:59:59Z"
+    assert [(p["id"], p["format"], p["state"]) for p in doc["phases"]] == [
+        ("11", competitions.GROUPS, competitions.UPCOMING), ("12", competitions.BRACKET, competitions.UPCOMING)]
+    assert doc["currentPhaseId"] == "11" and doc["tournament"] == TOURNAMENT
+    # Si la data d'inici ja ha passat però encara no hi ha partits, és en curs.
+    later = datetime(2027, 1, 20, tzinfo=timezone.utc)
+    assert competitions.upcoming_competition({"id": "lck-2027"}, {}, TOURNAMENT, later)["state"] == competitions.ONGOING
+
+
+def test_build_competition_keeps_future_phases_of_the_tournament():
+    from datetime import datetime, timezone
+
+    match = {"esportsMatchId": "m1", "startTime": "2027-01-14T10:00:00Z", "state": "completed", "winnerId": "a",
+             "score": {"a": 1, "b": 0}, "phase": {"id": "11", "name": "Groups"}, "league": {"name": "LCK", "image": ""},
+             "teams": [{"id": "a", "code": "T1", "name": "T1"}, {"id": "b", "code": "GEN", "name": "Gen.G"}]}
+    now = datetime(2027, 1, 15, tzinfo=timezone.utc)
+    doc, _ = competitions.build_competition({"id": "lck-2027", "name": "LCK 2027"}, [match], {}, TOURNAMENT, now)
+    assert [p["id"] for p in doc["phases"]] == ["11", "12"]
+    assert doc["phases"][1]["matches"] == 0 and doc["phases"][1]["state"] == competitions.UPCOMING
+    # Tots els partits publicats s'han jugat, però queden les eliminatòries.
+    assert doc["state"] == competitions.ONGOING
+    assert doc["endTime"] == "2027-04-20T23:59:59Z" and doc["league"]["image"] == "https://cdn/lck"
+    assert doc["tournament"] == TOURNAMENT
+    # Una fase buida que ja s'ha acabat segons GRID no s'afegeix.
+    after = datetime(2027, 5, 1, tzinfo=timezone.utc)
+    doc, _ = competitions.build_competition({"id": "lck-2027"}, [match], {}, TOURNAMENT, after)
+    assert [p["id"] for p in doc["phases"]] == ["11"] and doc["state"] == competitions.COMPLETED

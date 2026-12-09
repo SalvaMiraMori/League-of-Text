@@ -9,12 +9,18 @@ diverses **fases** («Play-Ins», «Swiss», «Knockouts»). Cada partit en port
 * Amb l'API de LoL Esports (o partits antics sense competició) es fa servir la lliga i l'any
   (``LCK`` + 2027 → «LCK 2027») i la fase és ``blockName``.
 
+Les **properes competicions** (tornejos de GRID que encara no tenen cap partit, vegeu
+:func:`grid.upcoming_competitions`) es desen igualment, amb les fases que ja anuncia GRID i sense
+partits (:func:`upcoming_competition`). El camp ``tournament`` en guarda les dades de GRID, i quan
+arriben els partits les fases que encara no en tenen continuen sortint com a «pròximes».
+
 Tot aquest mòdul són funcions pures: reben els documents de Firestore (partits i jocs) i retornen
 els documents que s'hi desen (vegeu :func:`store.refresh_competition`)::
 
     Competitions/{competitionId}
         name, league{name, slug, image}, startTime, endTime, state (upcoming | ongoing | completed),
         live, liveMatches, currentPhaseId, teams[{id, code, name, image}],
+        tournament{id, logoUrl, startTime, endTime, phases[{id, name, startTime, endTime}]} (si ve de GRID),
         phases[{id, name, format (swiss | groups | bracket | double_elimination), state, startTime, endTime, matches,
                 completedMatches, standings[...], rounds[{name, section, column, matches[...]}]}]
         Teams/{teamId}: estadístiques de l'equip i dels seus jugadors en tota la competició
@@ -23,6 +29,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
+from datetime import datetime, timezone
 from typing import Iterable, Optional
 
 UPCOMING = "upcoming"
@@ -600,13 +607,83 @@ def team_stats(matches: list[dict], games_by_match: dict[str, list[dict]]) -> di
 # --------------------------------------------------------------------------- document de la competició
 
 
-def build_competition(competition: dict, matches: list[dict], games_by_match: dict[str, list[dict]]) -> tuple[dict, dict[str, dict]]:
-    """Document ``Competitions/{id}`` i documents ``Teams/{teamId}`` a partir dels partits."""
+def _now_iso(now: Optional[datetime] = None) -> str:
+    return (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def empty_phase(phase: dict) -> dict:
+    """Fase anunciada per GRID que encara no té cap partit."""
+    name = phase.get("name") or ""
+    return {
+        "id": str(phase["id"]),
+        "name": name,
+        "format": phase_format(name, []),
+        "state": UPCOMING,
+        "startTime": phase.get("startTime") or "",
+        "endTime": phase.get("endTime") or "",
+        "matches": 0,
+        "completedMatches": 0,
+        "standings": [],
+        "rounds": [],
+    }
+
+
+def merge_tournament_phases(phases: list[dict], tournament: Optional[dict], now: Optional[datetime] = None) -> list[dict]:
+    """Afegeix a les fases dels partits les del torneig de GRID que encara no en tenen cap (p. ex.
+    les eliminatòries mentre es juga la fase suïssa). Només les que no s'han acabat segons GRID: una
+    fase buida del passat no ha de fer que la competició sembli inacabada."""
+    known = {p["id"] for p in phases}
+    now_iso = _now_iso(now)
+    extra = [
+        empty_phase(p) for p in (tournament or {}).get("phases") or []
+        if str(p.get("id")) not in known and (p.get("endTime") or p.get("startTime") or "") >= now_iso
+    ]
+    if not extra:
+        return phases
+    return sorted(phases + extra, key=lambda p: (p["startTime"], p["name"]))
+
+
+def upcoming_competition(competition: dict, league: dict, tournament: dict, now: Optional[datetime] = None) -> dict:
+    """Document ``Competitions/{id}`` d'una competició que encara no té cap partit desat.
+
+    Les dates i les fases surten del torneig de GRID (:func:`grid.upcoming_competitions`). És
+    «upcoming» fins al dia que comença; si ja ha començat però no hi ha partits (GRID encara no els
+    ha publicat), «ongoing».
+    """
+    phases = [empty_phase(p) for p in tournament.get("phases") or []]
+    start = tournament.get("startTime") or ""
+    return {
+        "id": competition["id"],
+        "name": competition.get("name") or competition["id"],
+        "league": {"name": league.get("name", ""), "slug": league.get("slug", ""),
+                   "image": league.get("image") or tournament.get("logoUrl") or ""},
+        "startTime": start,
+        "endTime": tournament.get("endTime") or start,
+        "state": UPCOMING if not start or start > _now_iso(now) else ONGOING,
+        "live": False,
+        "liveMatches": 0,
+        "matches": 0,
+        "completedMatches": 0,
+        "currentPhaseId": phases[0]["id"] if phases else None,
+        "phases": phases,
+        "teams": [],
+        "tournament": tournament,
+    }
+
+
+def build_competition(competition: dict, matches: list[dict], games_by_match: dict[str, list[dict]],
+                      tournament: Optional[dict] = None, now: Optional[datetime] = None) -> tuple[dict, dict[str, dict]]:
+    """Document ``Competitions/{id}`` i documents ``Teams/{teamId}`` a partir dels partits.
+
+    ``tournament`` (opcional) són les dades de GRID desades per :func:`upcoming_competition`: hi
+    afegeix les fases que encara no tenen partits, el logotip i la data final del torneig.
+    """
     matches = sorted(matches, key=lambda m: m.get("startTime", ""))
-    phases = build_phases(matches)
+    phases = merge_tournament_phases(build_phases(matches), tournament, now)
     current = current_phase(phases)
     league = next((m.get("league") for m in matches if m.get("league")), {}) or {}
     image = next((m["league"]["image"] for m in matches if (m.get("league") or {}).get("image")), "")
+    image = image or (tournament or {}).get("logoUrl", "")
     teams: dict[str, dict] = {}
     for match in matches:
         for team in match.get("teams") or []:
@@ -615,12 +692,18 @@ def build_competition(competition: dict, matches: list[dict], games_by_match: di
                 teams[info["id"]] = info
     live_matches = sum(1 for m in matches if m.get("state") == LIVE)
     state = _state_of(matches)
+    if state == COMPLETED and any(p["state"] == UPCOMING for p in phases):
+        state = ONGOING  # s'han jugat tots els partits publicats, però queden fases per jugar
+    start = matches[0].get("startTime", "") if matches else ""
+    end = matches[-1].get("startTime", "") if matches else ""
+    if tournament and state != COMPLETED:
+        end = max(end, tournament.get("endTime") or "")  # el final anunciat, no el de l'últim partit publicat
     doc = {
         "id": competition["id"],
         "name": competition.get("name") or competition["id"],
         "league": {"name": league.get("name", ""), "slug": league.get("slug", ""), "image": image},
-        "startTime": matches[0].get("startTime", "") if matches else "",
-        "endTime": matches[-1].get("startTime", "") if matches else "",
+        "startTime": start,
+        "endTime": end,
         "state": ONGOING if state == LIVE else state,
         "live": live_matches > 0,
         "liveMatches": live_matches,
@@ -630,6 +713,8 @@ def build_competition(competition: dict, matches: list[dict], games_by_match: di
         "phases": phases,
         "teams": sorted(teams.values(), key=lambda t: t["code"].lower()),
     }
+    if tournament:
+        doc["tournament"] = tournament
     return doc, team_stats(matches, games_by_match)
 
 

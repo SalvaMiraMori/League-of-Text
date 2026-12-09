@@ -826,3 +826,72 @@ def test_dead_players_carry_their_respawn_time():
     assert by_name["Kiin"]["alive"] is False and by_name["Kiin"]["respawnIn"] == 61
     assert by_name["Chovy"]["respawnIn"] == 0  # viu
     assert by_name["Ruler"]["respawnIn"] == 0  # sense rellotge
+
+
+# --------------------------------------------------------------------------- properes competicions
+
+
+def tournament(tid, name, short, start, end, parent=None, children=(), titles=("3",), logo=""):
+    return {"id": tid, "name": name, "nameShortened": short, "startDate": start, "endDate": end, "logoUrl": logo,
+            "titles": [{"id": t} for t in titles], "parent": {"id": parent, "name": ""} if parent else None,
+            "children": [{"id": c} for c in children]}
+
+
+def fake_tournaments(by_league):
+    def graphql(url, query, variables=None):
+        assert "tournaments" in query
+        nodes = by_league.get(variables["name"], [])
+        return {"tournaments": {"edges": [{"node": n} for n in nodes], "pageInfo": {"hasNextPage": False}}}
+    return graphql
+
+
+def test_upcoming_competitions_group_tournaments_into_competitions(monkeypatch):
+    monkeypatch.setenv("GRID_TITLE_ID", "3")
+    grid.lol_title_id.cache_clear()
+    lck = [
+        tournament("10", "LCK - 2027", "LCK", "2027-01-14", "2027-04-20", children=("11", "12"), logo="https://cdn/lck"),
+        tournament("11", "LCK - 2027 (Cup: Groups)", "Groups", "2027-01-14", "2027-02-20", parent="10"),
+        tournament("12", "LCK - 2027 (Cup: Playoffs)", "Playoffs", "2027-02-25", "2027-04-20", parent="10"),
+        tournament("5", "LCK - 2026", "LCK", "2026-01-14", "2026-09-20"),          # ja acabada
+        tournament("6", "LCK CL - 2027", "LCK CL", "2027-01-14", "2027-03-01", titles=("99",)),  # un altre joc
+        tournament("7", "LCK - 2028", "LCK", "2028-01-14", "2028-04-20"),          # massa lluny
+    ]
+    msi = [tournament("20", "Road to MSI - 2027", "Road", "2027-03-01", "2027-03-10")]  # no comença per «MSI»
+    monkeypatch.setattr(grid, "graphql", fake_tournaments({"LCK": lck, "MSI": msi}))
+    now = grid.parse_timestamp("2026-12-09T22:00:00Z")
+    found = grid.upcoming_competitions(now=now, leagues=("LCK", "MSI"))
+    grid.lol_title_id.cache_clear()
+
+    assert [c["competition"] for c in found] == [{"id": "lck-2027", "name": "LCK 2027"}]
+    lck_2027 = found[0]
+    assert lck_2027["league"] == {"name": "LCK", "slug": "lck", "image": "https://cdn/lck"}
+    assert lck_2027["tournament"]["id"] == "10"
+    assert lck_2027["tournament"]["startTime"] == "2027-01-14T00:00:00Z"
+    assert lck_2027["tournament"]["endTime"] == "2027-04-20T23:59:59Z"
+    # Les fases són els tornejos sense fills, amb el mateix id que tindran els partits.
+    assert [(p["id"], p["name"]) for p in lck_2027["tournament"]["phases"]] == [("11", "Groups"), ("12", "Playoffs")]
+
+
+def test_upcoming_competitions_skip_a_league_that_fails(monkeypatch):
+    monkeypatch.setenv("GRID_TITLE_ID", "3")
+    grid.lol_title_id.cache_clear()
+    good = fake_tournaments({"LEC": [tournament("30", "LEC - 2027", "LEC", "2027-01-10", "2027-03-01")]})
+
+    def graphql(url, query, variables=None):
+        if variables["name"] == "LCK":
+            raise grid.GridError("GRID: límit de peticions superat (HTTP 429)")
+        return good(url, query, variables)
+
+    monkeypatch.setattr(grid, "graphql", graphql)
+    found = grid.upcoming_competitions(now=grid.parse_timestamp("2026-12-09T00:00:00Z"), leagues=("LCK", "LEC"))
+    grid.lol_title_id.cache_clear()
+    assert [c["competition"]["id"] for c in found] == ["lec-2027"]
+    # Un torneig sense fills és alhora la competició i l'única fase.
+    assert [p["id"] for p in found[0]["tournament"]["phases"]] == ["30"]
+
+
+def test_tournament_timestamp():
+    assert grid.tournament_timestamp("2027-01-14") == "2027-01-14T00:00:00Z"
+    assert grid.tournament_timestamp("2027-01-14", end=True) == "2027-01-14T23:59:59Z"
+    assert grid.tournament_timestamp("2027-01-14T10:00:00.000Z") == "2027-01-14T10:00:00Z"
+    assert grid.tournament_timestamp(None) == ""

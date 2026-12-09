@@ -435,6 +435,43 @@ Implementat a `grid.map_from_game()` i `Game.update_map()`: es desa a `Games/{id
 | `games[].clock.currentSeconds` | Segons de joc (2336 en una partida de 38:55) |
 | `baronPowerPlays[].value` | Diferència d'or aconseguida amb cada baró |
 
+## Competicions futures
+
+```powershell
+python scripts/grid_explore.py upcoming            # pròxims 90 dies
+python scripts/grid_explore.py upcoming --days 180 --out futurs.json
+```
+
+Llista tots els partits de LoL programats a GRID, de qualsevol torneig, agrupats per competició. Per a cada competició diu:
+
+- **la lliga seguida** a què pertany segons el backend (`grid.league_for` i `LEAGUES`), o un avís si no és de cap: aquests partits `GetScheduledMatches` no els programarà;
+- **el nom de la competició** que veuria l'app (`competitions.competition_for`, p. ex. «LCK 2027»);
+- quins partits **ja programa el backend** (els dels 14 dies vinents).
+
+Si surt una competició amb un nom que no comença pel de la lliga, o una de segona divisió classificada com a lliga principal (p. ex. un «LCK Challengers» marcat com a `LCK`), cal ajustar `league_for` abans que comenci.
+
+## Properes competicions
+
+`GetScheduledMatches` també desa a `Competitions/{id}` les competicions que GRID ja ha anunciat però que encara no tenen partits (o no dins dels 14 dies del calendari), perquè l'app les mostri a «Pròximes». Lògica a `grid.upcoming_competitions()`, `competitions.upcoming_competition()` i `store.save_upcoming_competition()`.
+
+1. **Una consulta `tournaments` per lliga** de `LEAGUES` (filtre `name: { contains: "LCK" }`, la mateixa que el [pas 2](#2-trobar-el-torneig-de-worlds)): 6 peticions de Central Data cada 6 hores, com a molt 4 pàgines per lliga. Si una lliga falla (p. ex. per límit de peticions), es continua amb les altres.
+2. **Filtres:** el torneig ha de ser de LoL (`titles`), el nom ha de començar pel de la lliga (`league_for`: «Road to MSI» no compta) i la competició no s'ha d'haver acabat ni començar més enllà de `COMPETITION_HORIZON_DAYS` (180 dies).
+3. **Agrupació:** tots els nivells de l'arbre (`LCK - 2027`, `LCK - 2027 (Cup)`, `LCK - 2027 (Cup: Groups)`) donen la mateixa competició (`competition_for` treu el parèntesi → `lck-2027`), la mateixa que tindran després els partits. Els tornejos **sense fills són les fases**: el seu id és el `phase.id` que portaran els partits i el nom, `nameShortened`.
+4. **Dates:** `startDate` i `endDate` (només el dia) es desen com a `…T00:00:00Z` i `…T23:59:59Z`.
+
+Què es desa:
+
+| La competició… | `Competitions/{id}` |
+|---|---|
+| no té cap partit desat | Document fet del torneig: nom, lliga amb el logotip de GRID, dates, `state: upcoming` (o `ongoing` si la data d'inici ja ha passat), fases buides (`matches: 0`, sense classificació) i `tournament`. Només s'escriu si ha canviat. |
+| ja té partits | Només s'hi afegeix `tournament` (si ha canviat) i es recalcula amb `refresh_competition`, que hi afegeix les fases que encara no tenen partits (p. ex. les eliminatòries mentre es juga la fase suïssa), el logotip i la data final del torneig. Si s'han jugat tots els partits publicats però queden fases, la competició continua `ongoing`. |
+
+`refresh_competition` conserva sempre el camp `tournament`, de manera que les fases futures no es perden quan comença o s'acaba un partit.
+
+Per provar-ho en local sense la Lambda: `python scripts/upcoming_competitions.py` (simulació: mostra les competicions, les dates i les fases) i `--apply` per desar-les.
+
+> **Pendent de comprovar** amb dades reals quan GRID publiqui les lligues de 2027: el format de `startDate` / `endDate` (s'accepten el dia sol o una data ISO completa) i que els noms dels tornejos de la LCK, la LEC… segueixin el patró de Worlds.
+
 ## Primeres proves
 
 Des de `backend/`, amb la clau al `.env`:
@@ -483,6 +520,7 @@ Implementada a `backend/src/leagueoftext/grid.py` (versió 2.2). La font de dade
 | Lambda | Funció de `grid.py` | Consulta |
 |---|---|---|
 | `GetScheduledMatches` | `iter_schedule_events()` | `allSeries` (des de fa 1 dia fins a l'horitzó), cada 6 h |
+| `GetScheduledMatches` | `upcoming_competitions()` | `tournaments` (una consulta per lliga de `LEAGUES`), cada 6 h: vegeu [Properes competicions](#properes-competicions) |
 | `MatchIsLive` | `get_live_event(id)` | `seriesState`: `started` i no `finished`; després `series(id)` per als equips |
 | `GameIsLive` | `get_game_window(id)` | `seriesState`: el joc amb aquest `sequenceNumber` ha començat |
 | `UpdateGameState` | `get_game_window(id, previous_frame=…)` | `seriesState` 5 vegades per execució, cada 12 s (cap lectura passats 50 s) |

@@ -88,6 +88,14 @@ def env(monkeypatch):
     pushes, calls, topics, refreshed = [], [], [], []
     monkeypatch.setattr(store, "refresh_competition_of", refreshed.append)
     monkeypatch.setattr(store, "refresh_competition", refreshed.append)
+    saved_competitions = []
+
+    def save_upcoming_competition(info):
+        saved_competitions.append(info)
+        return fake.competition_results.get(info["competition"]["id"], store.COMPETITION_CREATED)
+
+    fake.competition_results = {}
+    monkeypatch.setattr(store, "save_upcoming_competition", save_upcoming_competition)
 
     def send(match_id, title, body, **kw):
         pushes.append(body)
@@ -107,7 +115,8 @@ def env(monkeypatch):
     monkeypatch.setattr(scheduling.Scheduler, "add_polling_target", lambda self, logical, tid, payload: polling.__setitem__(tid, payload))
     monkeypatch.setattr(scheduling.Scheduler, "remove_polling_target", lambda self, logical, tid: polling.pop(tid, None))
     monkeypatch.setattr(scheduling.Scheduler, "invoke_async", lambda self, logical, payload: calls.append(("invoke", logical, payload)))
-    return SimpleNamespace(store=fake, pushes=pushes, calls=calls, polling=polling, topics=topics, refreshed=refreshed)
+    return SimpleNamespace(store=fake, pushes=pushes, calls=calls, polling=polling, topics=topics, refreshed=refreshed,
+                           saved_competitions=saved_competitions)
 
 
 def test_full_match_flow(env, monkeypatch, window):
@@ -217,6 +226,8 @@ def test_full_match_flow_with_grid(env, monkeypatch):
     def fake_graphql(url, query, variables=None):
         if "allSeries" in query:
             return {"allSeries": {"edges": [{"node": bo3}], "pageInfo": {"hasNextPage": False}}}
+        if "tournaments" in query:
+            return {"tournaments": {"edges": [], "pageInfo": {"hasNextPage": False}}}
         return {"series": bo3}
 
     current = {"state": None}
@@ -318,3 +329,34 @@ def test_grid_polls_stop_when_the_run_is_late(monkeypatch):
     monkeypatch.setattr(grid, "get_game_window", lambda game_id, previous_frame=None: reads.append(clock["now"]))
     assert update_game_state._poll_grid(game, "777-1") == grid.POLLS_PER_RUN
     assert reads == [0, 12, 24, 36, 48]
+
+
+UPCOMING = {
+    "competition": {"id": "lck-2099", "name": "LCK 2099"},
+    "league": {"name": "LCK", "slug": "lck", "image": ""},
+    "tournament": {"id": "9", "logoUrl": "", "startTime": "2099-01-15T00:00:00Z", "endTime": "2099-04-01T23:59:59Z",
+                   "phases": []},
+}
+
+
+def test_scheduled_matches_saves_upcoming_competitions(env, monkeypatch):
+    monkeypatch.setattr(lolesports, "iter_schedule_events", lambda direction="newer": iter([]))
+    other = {**UPCOMING, "competition": {"id": "worlds-2099", "name": "Worlds 2099"}}
+    monkeypatch.setattr(lolesports, "upcoming_competitions", lambda now=None, leagues=None: [UPCOMING, other])
+    env.store.competition_results["worlds-2099"] = store.COMPETITION_NEEDS_REFRESH
+    result = get_scheduled_matches.lambda_handler({}, CONTEXT)
+    assert [c["competition"]["id"] for c in env.saved_competitions] == ["lck-2099", "worlds-2099"]
+    assert result["competitionsCreated"] == 1 and result["competitionsUpdated"] == 1
+    # La que ja té partits es recalcula amb les dades noves del torneig.
+    assert env.refreshed == ["worlds-2099"]
+
+
+def test_upcoming_competitions_error_does_not_stop_the_schedule(env, monkeypatch):
+    def broken(now=None, leagues=None):
+        raise RuntimeError("GRID no respon")
+
+    monkeypatch.setattr(lolesports, "iter_schedule_events", lambda direction="newer": iter([SCHEDULE_EVENT]))
+    monkeypatch.setattr(lolesports, "upcoming_competitions", broken)
+    monkeypatch.setattr(get_scheduled_matches, "utcnow", lambda: lolesports.parse_timestamp("2098-12-25T00:00:00Z"))
+    result = get_scheduled_matches.lambda_handler({}, CONTEXT)
+    assert result["scheduled"] == 1 and result["competitionsCreated"] == 0
