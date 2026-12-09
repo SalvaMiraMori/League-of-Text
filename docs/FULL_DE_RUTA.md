@@ -2,7 +2,7 @@
 
 Idees de funcionalitats que es poden fer amb les dades que ja dona l'API de GRID (Open Access), tant per al seguiment en directe com per a les partides acabades. Les consultes i els valors reals de GRID són a [`GRID_API.md`](GRID_API.md).
 
-> **Estat (9/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors), la 3 (gràfic d'or), la 4 (objectius secundaris, 5/12/2026), la 5 (ànima de drac, 9/12/2026) i la part de jugadors de la 9 (resum de la partida). La resta són propostes (afegides el 4/12/2026: la 14 i la 15, subscripció a equips i competicions, i la 16, cronologia visual; el 5/12/2026, la [monetització](#monetització), que ha de ser sempre l'última tasca; el 9/12/2026, la 17 i la 18, widgets de pròxims partits i de partits en directe).
+> **Estat (9/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors), la 3 (gràfic d'or), la 4 (objectius secundaris, 5/12/2026), la 5 (ànima de drac, 9/12/2026), la 6 (valor del baró, 9/12/2026) i la part de jugadors de la 9 (resum de la partida). La resta són propostes (afegides el 4/12/2026: la 14 i la 15, subscripció a equips i competicions, i la 16, cronologia visual; el 5/12/2026, la [monetització](#monetització), que ha de ser sempre l'última tasca; el 9/12/2026, la 17 i la 18, widgets de pròxims partits i de partits en directe).
 
 ## Punt de partida
 
@@ -19,7 +19,7 @@ Llegenda d'esforç: **baix** (camp ja a la consulta, només desar-lo i mostrar-l
 | 3 | Gràfic de diferència d'or ✅ | `totalMoneyEarned` de cada equip | Mitjà |
 | 4 | Objectius secundaris i «primers» ✅ | `objectives[]`, `completedFirst` | Baix |
 | 5 | Ànima de drac ✅ | `dragonTypes` (ja desat) | Baix |
-| 6 | Valor del baró | `baronPowerPlays[].value` | Baix |
+| 6 | Valor del baró ✅ | `baronPowerPlays[].value` | Baix |
 | 7 | Mapa d'estructures | `structures[]` | Mitjà |
 | 8 | Preferències de notificació | — (app) | Mitjà |
 
@@ -145,6 +145,15 @@ Amb els tipus de drac que ja es desen (`dragonTypes`) es pot calcular el punt d'
 ### 6. Valor del baró
 
 `baronPowerPlays[].value` és l'or que l'equip ha guanyat amb cada baró. Quan s'acaba el buff: «El baró de GEN ha generat +2.400 d'or».
+
+**Implementat (9/12/2026):**
+
+- **Dades de GRID:** una entrada per baró de l'equip (`baronPowerPlay-0`, `-1`…) amb la diferència d'or aconseguida mentre té el buff. Comprovat amb la final de Worlds: de 370 a 6.818 d'or (el primer joc, tres barons de GEN: 1.874, 2.985 i 6.818).
+- **Backend:** la consulta de Series State demana `baronPowerPlays { id value }` (dins de `GameTeamStateLol`). `grid.baron_power_plays()` els ordena pel número de l'id i el fotograma de l'equip porta `baronPowerPlays: [1874, 2985…]`. `Game.baron_power_play(side)` és el valor del baró actual (l'entrada número `barons`; mentre dura el buff no se'n pot fer un altre). Mentre el buff és actiu, `current_stats()` afegeix `baronPowerPlay` a les estadístiques de l'equip (al joc i a cada notificació), al costat de `baronBuffUntil`.
+- **Notificació nova `baron_power_play`:** quan s'acaba la durada del buff (180 s, `Game._end_baron_buffs`), «GEN's Baron power play: +2,400 gold.», i el baró es treu de `Game.buffs` perquè només surti un cop. Si la partida s'acaba amb el buff actiu, surt abans de «… wins the game!» (també des de `finish()`). No surt si GRID no dona el valor (API de LoL Esports), si és 0, ni per a un buff acabat fa més de 2 minuts (`POWER_PLAY_GRACE_S`, jocs desats per la versió anterior). Com el buff, compta la durada sencera: GRID no diu quan es perd per morts, però aleshores el valor ja és definitiu.
+- **App:** `TeamStats.baronPowerPlay` (nul·lable). A la pastilla del buff del baró (`BuffBadge`, sota els noms dels equips), al costat del temps que queda, el valor en daurat i més petit («+1.2k», `powerPlayLabel()`, amb signe i el format curt de `goldDiffLabel`); amb el valor, la pastilla passa de càpsula a cantonades de 8 dp. Les pastilles del vermell van en mirall (`end`): or, temps i icona, amb la icona a la dreta. Si un equip té tots dos buffs, van en vertical, una sota l'altra (primer el baró i després l'Elder), alineades a l'esquerra (blau) o a la dreta (vermell): `BuffsRow` fa servir una `Column` per equip. També ho diu la descripció d'accessibilitat. `EventType.BARON_POWER_PLAY` (deduït també del text «power play»), amb la icona del baró a la cronologia; no va en negreta ni surt al gràfic d'or.
+- **Dades de demostració:** cada baró té un valor final (800-5.000) que creix durant els 3 minuts del buff, i en acabar surt la notificació (o abans del final de la partida).
+- **Tests:** `test_game.py` (valor a les estadístiques, notificació en acabar el buff i un sol cop, segon baró, abans del final, sense dades de GRID), `test_grid.py` (`baron_power_plays`) i `ParsingTest.kt` (`baronPowerPlay`, `powerPlayLabel`, tipus `baron_power_play`).
 
 ### 7. Mapa d'estructures
 

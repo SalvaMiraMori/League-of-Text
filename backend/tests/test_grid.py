@@ -733,3 +733,10 @@ def test_players_use_known_roles_before_the_items_say_anything():
     assert [p["player"] for p in game.players["blue"]] == ["Kiin", "Canyon", "Chovy", "Ruler", "Duro"]
     assert [p["role"] for p in game.players["red"]] == ["", "", "", "", ""]
     assert "players" not in game.drain_events()[0].to_firestore()
+
+
+def test_baron_power_plays_are_ordered_by_baron():
+    team = {"baronPowerPlays": [{"id": "baronPowerPlay-1", "value": 2985}, {"id": "baronPowerPlay-0", "value": 1874},
+                                {"id": "baronPowerPlay-2", "value": 6818}]}
+    assert grid.baron_power_plays(team) == [1874, 2985, 6818]
+    assert grid.baron_power_plays({}) == []

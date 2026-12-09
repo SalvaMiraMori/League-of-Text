@@ -63,6 +63,7 @@
     <string name="stat_plates">Plaques</string>
     <string name="stat_voidgrubs">Larves</string>
     <string name="buff_baron_left">Baró actiu: queden %1$s</string>
+    <string name="buff_baron_power_play">Or generat pel baró: %1$s</string>
     <string name="buff_elder_left">Elder actiu: queden %1$s</string>
     <string name="dragon_infernal">Drac infernal</string>
     <string name="dragon_ocean">Drac de l\'oceà</string>

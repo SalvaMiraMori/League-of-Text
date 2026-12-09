@@ -291,6 +291,8 @@ private data class Counts(
     /** Temps de joc en què s'acaben els buffs del baró i de l'Elder (0: cap). */
     val baronUntil: Int = 0,
     val elderUntil: Int = 0,
+    /** Or final que genera el baró actual (es mostra creixent mentre dura el buff). */
+    val baronPowerPlay: Int = 0,
 ) {
     fun toStats(seconds: Int) = TeamStats(
         kills = kills,
@@ -304,8 +306,19 @@ private data class Counts(
         plates = plates,
         baronBuffUntil = baronUntil,
         elderBuffUntil = elderUntil,
+        baronPowerPlay = powerPlayAt(seconds),
     )
+
+    /** Or del baró a [seconds]: creix fins al valor final durant els 3 minuts del buff (`null` fora del buff). */
+    private fun powerPlayAt(seconds: Int): Int? {
+        if (seconds >= baronUntil) return null
+        val elapsed = (seconds - (baronUntil - BARON_BUFF_S)).coerceIn(0, BARON_BUFF_S)
+        return baronPowerPlay * elapsed / BARON_BUFF_S
+    }
 }
+
+/** Durada del buff del baró (com `BUFF_DURATIONS_S` del backend). */
+private const val BARON_BUFF_S = 180
 
 private class MockEvent(
     val seconds: Int,
@@ -370,10 +383,28 @@ private class MockTimeline(
         fun update(blueSide: Boolean, change: (Counts) -> Counts) {
             if (blueSide) b = change(b) else r = change(r)
         }
+        // Valor final del baró quan se n'acaba el buff (com Game._end_baron_buffs del backend):
+        // temps, equip i or. S'emeten en arribar al minut següent i al final es reordena per temps.
+        val powerPlays = mutableListOf<Triple<Int, Boolean, Int>>()
+        fun baron(t: Int, blueSide: Boolean) {
+            val value = 800 + rnd.nextInt(4_200)
+            update(blueSide) { it.copy(barons = it.barons + 1, baronUntil = t + BARON_BUFF_S, baronPowerPlay = value) }
+            emit(t, "baron", "${name(blueSide)} killed Baron Nashor!", blueSide)
+            powerPlays += Triple(t + BARON_BUFF_S, blueSide, value)
+        }
+        fun flushPowerPlays(until: Int, ended: Boolean = false) {
+            powerPlays.filter { ended || it.first <= until }.forEach { (t, blueSide, value) ->
+                val time = minOf(t, until)
+                // Al final de la partida, al mateix temps que el final (emit() només accepta temps anteriors).
+                if (ended || time < limit) out += MockEvent(time, "baron_power_play", "${name(blueSide)}'s Baron power play: +${"%,d".format(java.util.Locale.ROOT, value)} gold.", side(blueSide), b, r)
+            }
+            powerPlays.removeAll { ended || it.first <= until }
+        }
 
         emit(0, "game_start", "${title}has just started!", null)
         for (minute in 2..limit / 60) {
             val t0 = minute * 60
+            flushPowerPlays(t0)
 
             // Combats (primers 25 s del minut).
             if (minute >= 3 && rnd.nextDouble() < 0.45) {
@@ -420,8 +451,7 @@ private class MockTimeline(
             // i té l'ànima abans del primer minut forçat (el quart drac cau al minut 23).
             val objectiveTime = t0 + 25 + rnd.nextInt(20)
             if (forcedBuffs(minute)) {
-                update(true) { it.copy(barons = it.barons + 1, baronUntil = t0 + 30 + 180) }
-                emit(t0 + 30, "baron", "${name(true)} killed Baron Nashor!", true)
+                baron(t0 + 30, true)
                 if (soulTaken) {
                     update(false) { it.copy(elderUntil = t0 + 35 + 150, dragonTypes = it.dragonTypes + ELDER_DRAGON) }
                     emit(t0 + 35, "elder", "${name(false)} killed the Elder Dragon!", false)
@@ -455,8 +485,7 @@ private class MockTimeline(
             if (t0 >= nextBaron && rnd.nextDouble() < 0.35) {
                 val blueSide = rnd.nextDouble() < pBlue
                 nextBaron = t0 + 6 * 60
-                update(blueSide) { it.copy(barons = it.barons + 1, baronUntil = objectiveTime + 5 + 180) }
-                emit(objectiveTime + 5, "baron", "${name(blueSide)} killed Baron Nashor!", blueSide)
+                baron(objectiveTime + 5, blueSide)
             }
 
             // Torres i inhibidors (últims 15 s del minut).
@@ -484,6 +513,7 @@ private class MockTimeline(
         }
         if (end != null) {
             val (seconds, blueWins) = end
+            flushPowerPlays(seconds, ended = true) // abans del final, com al backend
             // El guanyador ha d'haver tirat el nexe: més torres que el rival i almenys un inhibidor.
             val loserTowers = (if (blueWins) r else b).towers
             update(blueWins) {
@@ -494,7 +524,7 @@ private class MockTimeline(
             }
             out += MockEvent(seconds, "game_end", "${name(blueWins)} wins the game!", side(blueWins), b, r)
         }
-        events = out
+        events = out.sortedBy { it.seconds }
     }
 
     /** Gràfic d'or com el desa el backend: un punt per minut fins a [seconds]. */

@@ -129,7 +129,7 @@ query SeriesState($id: ID!) {
         kills
         deaths
         objectives { type completionCount completedFirst }
-        ... on GameTeamStateLol { totalMoneyEarned }
+        ... on GameTeamStateLol { totalMoneyEarned baronPowerPlays { id value } }
         players {
           id
           name
@@ -416,6 +416,21 @@ def outer_turret_plates(objectives: dict[str, int]) -> int:
     return sum(count for kind, count in objectives.items() if _OUTER_PLATE.match(kind))
 
 
+def baron_power_plays(team: dict) -> list[int]:
+    """Or que ha generat cada baró de l'equip (``baronPowerPlays[].value``), per ordre de baró.
+
+    GRID dona una entrada per baró (``baronPowerPlay-0``, ``-1``…) amb la diferència d'or que ha
+    aconseguit l'equip mentre té el buff. El valor creix mentre dura el buff i queda fix quan s'acaba.
+    """
+
+    def index(entry: dict) -> int:
+        match = re.search(r"(\d+)$", str(entry.get("id", "")))
+        return int(match.group(1)) if match else 0
+
+    entries = sorted(team.get("baronPowerPlays") or [], key=index)
+    return [int(entry.get("value") or 0) for entry in entries]
+
+
 def _team_frame(team: dict, previous: dict | None, offset: int) -> dict:
     objectives = _objective_counts(team)
     first_tower = any(
@@ -449,6 +464,7 @@ def _team_frame(team: dict, previous: dict | None, offset: int) -> dict:
         "voidGrubs": objectives.get("slayVoidGrub", 0),
         "heralds": objectives.get("slayRiftHerald", 0),
         "turretPlates": outer_turret_plates(objectives),
+        "baronPowerPlays": baron_power_plays(team),
         "dragons": merge_dragons((previous or {}).get("dragons", []), dragon_counts(objectives)),
         "participants": participants,
     }

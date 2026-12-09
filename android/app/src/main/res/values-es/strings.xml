@@ -59,6 +59,7 @@
     <string name="stat_plates">Placas</string>
     <string name="stat_voidgrubs">Larvas</string>
     <string name="buff_baron_left">Barón activo: quedan %1$s</string>
+    <string name="buff_baron_power_play">Oro generado por el barón: %1$s</string>
     <string name="buff_elder_left">Elder activo: quedan %1$s</string>
     <string name="dragon_infernal">Dragón infernal</string>
     <string name="dragon_ocean">Dragón del océano</string>
