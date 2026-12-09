@@ -57,6 +57,12 @@ internal object RiotIcons {
     val INHIBITOR = url("inhibitor")
     val NEXUS = url("nexus")
 
+    /**
+     * Cranc del riu: no és a la carpeta del minimapa. És la icona rodona del personatge
+     * (`characters/sru_crab/hud`), que al mapa queda com les altres.
+     */
+    const val SCUTTLER = "https://raw.communitydragon.org/latest/game/assets/characters/sru_crab/hud/crab_circle_0.png"
+
     /** Totes les icones d'objectius que poden sortir al gràfic d'or (vegeu [eventIconUrl]). */
     val CHART: List<String> get() = DragonKind.entries.map { it.iconUrl } + listOf(BARON, TOWER, INHIBITOR)
 }

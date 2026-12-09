@@ -298,8 +298,8 @@ private fun monsterIcon(kind: MonsterKind): Pair<String?, ImageVector> = when (k
     MonsterKind.BARON -> RiotIcons.BARON to Icons.Filled.AutoAwesome
     MonsterKind.HERALD -> RiotIcons.HERALD to Icons.Filled.Visibility
     MonsterKind.VOIDGRUB -> RiotIcons.VOIDGRUB to Icons.Filled.BugReport
-    // El cranc i Atakhan no tenen icona coneguda a CommunityDragon: les de Material.
-    MonsterKind.SCUTTLER -> null to Icons.Filled.Pets
+    MonsterKind.SCUTTLER -> RiotIcons.SCUTTLER to Icons.Filled.Pets
+    // Atakhan: el minimapa en té dues (atakhan_v i atakhan_r, una per forma) i GRID no diu quina és.
     else -> null to Icons.Filled.LocalFireDepartment
 }
 
