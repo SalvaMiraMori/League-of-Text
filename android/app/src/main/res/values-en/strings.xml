@@ -59,6 +59,7 @@
     <string name="stat_plates">Plates</string>
     <string name="stat_voidgrubs">Voidgrubs</string>
     <string name="buff_baron_left">Baron buff: %1$s left</string>
+    <string name="buff_baron_power_play">Baron power play: %1$s gold</string>
     <string name="buff_elder_left">Elder buff: %1$s left</string>
     <string name="dragon_infernal">Infernal Drake</string>
     <string name="dragon_ocean">Ocean Drake</string>

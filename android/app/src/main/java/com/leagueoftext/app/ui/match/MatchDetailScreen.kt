@@ -111,6 +111,7 @@ import com.leagueoftext.app.data.Match
 import com.leagueoftext.app.data.MatchState
 import com.leagueoftext.app.data.TeamStats
 import com.leagueoftext.app.data.dragonKindFromText
+import com.leagueoftext.app.data.powerPlayLabel
 import com.leagueoftext.app.ui.Formatters
 import com.leagueoftext.app.ui.LocalRequestNotificationPermission
 import com.leagueoftext.app.ui.components.EmptyState
@@ -770,23 +771,26 @@ private fun GoldBar(blue: Int, red: Int, horizontalPadding: Dp) {
 
 /**
  * Buffs actius del baró i de l'Elder, sota el nom de cada equip: els del blau a l'esquerra i els
- * del vermell a la dreta. No ocupa lloc si cap equip en té. [seconds] és el temps de joc de les
- * estadístiques: en directe, l'actual (s'actualitza amb cada lectura); a la cronologia, el de la
- * notificació.
+ * del vermell a la dreta, un sota l'altre (primer el baró i després l'Elder). No ocupa lloc si cap
+ * equip en té. [seconds] és el temps de joc de les estadístiques: en directe, l'actual
+ * (s'actualitza amb cada lectura); a la cronologia, el de la notificació.
  */
 @Composable
 private fun BuffsRow(stats: GameStats, seconds: Int, horizontalPadding: Dp, compact: Boolean) {
     @Composable
-    fun badges(team: TeamStats) {
+    fun badges(team: TeamStats, end: Boolean) {
         val baron = team.baronBuffLeft(seconds)
         val elder = team.elderBuffLeft(seconds)
         if (baron > 0) {
-            BuffBadge(baron, RiotColors.Baron, stringResource(R.string.buff_baron_left, Formatters.clock(baron)), compact) { size ->
+            val powerPlay = team.baronPowerPlay
+            var description = stringResource(R.string.buff_baron_left, Formatters.clock(baron))
+            if (powerPlay != null) description += ". " + stringResource(R.string.buff_baron_power_play, powerPlayLabel(powerPlay))
+            BuffBadge(baron, RiotColors.Baron, description, compact, value = powerPlay, end = end) { size ->
                 RiotIcon(RiotIcons.BARON, Icons.Filled.Stars, size, tint = RiotColors.Baron)
             }
         }
         if (elder > 0) {
-            BuffBadge(elder, RiotColors.Elder, stringResource(R.string.buff_elder_left, Formatters.clock(elder)), compact) { size ->
+            BuffBadge(elder, RiotColors.Elder, stringResource(R.string.buff_elder_left, Formatters.clock(elder)), compact, end = end) { size ->
                 DragonImage(DragonKind.ELDER, size)
             }
         }
@@ -795,43 +799,76 @@ private fun BuffsRow(stats: GameStats, seconds: Int, horizontalPadding: Dp, comp
     if (!any) return
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = horizontalPadding, end = horizontalPadding, top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            badges(stats.blue)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.Start) {
+            badges(stats.blue, end = false)
         }
-        Row(
-            Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            badges(stats.red)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.End) {
+            badges(stats.red, end = true)
         }
     }
 }
 
 /**
  * Pastilla del color del buff (lila per al baró, cian per a l'Elder) amb la icona de Riot del
- * monstre ([icon], que rep la mida) i el temps que queda («2:15»).
+ * monstre ([icon], que rep la mida) i el temps que queda («2:15»). Al baró, [value] és l'or que ha
+ * generat fins ara («Baron power play», de GRID): surt al costat del temps, en daurat («+1.2k»).
+ * Les del vermell ([end]) van en mirall: la icona a la dreta, cap a la vora del seu costat.
  */
 @Composable
-private fun BuffBadge(left: Int, color: Color, description: String, compact: Boolean, icon: @Composable (Dp) -> Unit) {
+private fun BuffBadge(
+    left: Int,
+    color: Color,
+    description: String,
+    compact: Boolean,
+    value: Int? = null,
+    /** Pastilla del vermell: en mirall, amb la icona a la dreta (cap a la vora del seu costat). */
+    end: Boolean = false,
+    icon: @Composable (Dp) -> Unit,
+) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
+            .clip(if (value != null) RoundedCornerShape(8.dp) else RoundedCornerShape(50))
             .background(color.copy(alpha = 0.18f))
             .padding(horizontal = 6.dp, vertical = 1.dp)
             .semantics(mergeDescendants = true) { contentDescription = description },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        icon(if (compact) 13.dp else 14.dp)
-        Spacer(Modifier.width(3.dp))
-        Text(
-            Formatters.clock(left).removePrefix("0"),
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = FontFamily.Monospace,
-            color = color,
-        )
+        val iconSize = if (compact) 13.dp else 14.dp
+        val time: @Composable () -> Unit = {
+            Text(
+                Formatters.clock(left).removePrefix("0"),
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = color,
+            )
+        }
+        val gold: @Composable () -> Unit = {
+            if (value != null) {
+                Text(
+                    powerPlayLabel(value),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 11.sp),
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    color = RiotColors.Gold,
+                )
+            }
+        }
+        // Blau: icona, temps, or. Vermell (en mirall): or, temps, icona.
+        if (!end) {
+            icon(iconSize)
+            Spacer(Modifier.width(3.dp))
+            time()
+            if (value != null) Spacer(Modifier.width(5.dp))
+            gold()
+        } else {
+            gold()
+            if (value != null) Spacer(Modifier.width(5.dp))
+            time()
+            Spacer(Modifier.width(3.dp))
+            icon(iconSize)
+        }
     }
 }
 
@@ -1064,7 +1101,7 @@ internal fun EventType.icon(): ImageVector = when (this) {
     EventType.MULTIKILL -> Icons.Filled.LocalFireDepartment
     EventType.TOWER, EventType.FIRST_TOWER -> Icons.Filled.Castle
     EventType.INHIBITOR -> Icons.Filled.Shield
-    EventType.BARON -> Icons.Filled.Stars
+    EventType.BARON, EventType.BARON_POWER_PLAY -> Icons.Filled.Stars
     EventType.DRAGON -> Icons.Filled.Whatshot
     EventType.ELDER, EventType.SOUL, EventType.SOUL_POINT -> Icons.Filled.AutoAwesome
     EventType.VOIDGRUBS -> Icons.Filled.BugReport

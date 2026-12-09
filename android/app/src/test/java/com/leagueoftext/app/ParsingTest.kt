@@ -20,6 +20,7 @@ import com.leagueoftext.app.data.PlayerStats
 import com.leagueoftext.app.data.TeamStats
 import com.leagueoftext.app.data.lineup
 import com.leagueoftext.app.data.dragonKindFromText
+import com.leagueoftext.app.data.powerPlayLabel
 import com.leagueoftext.app.ui.Formatters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -275,6 +276,20 @@ class ParsingTest {
         assertTrue(GameStats(grid, legacy).hasVoidGrubs)
         assertEquals(EventType.VOIDGRUBS, EventType.from("voidgrubs", "GEN killed 2 Voidgrubs."))
         assertEquals(EventType.HERALD, EventType.from("herald", "GEN killed the Rift Herald!"))
+    }
+
+    @Test
+    fun baronPowerPlay() {
+        val grid = FirestoreParsers.teamStats(mapOf("baronBuffUntil" to 1680L, "baronPowerPlay" to 1874L))
+        assertEquals(1874, grid.baronPowerPlay)
+        assertNull(FirestoreParsers.teamStats(mapOf("baronBuffUntil" to 1680L)).baronPowerPlay)
+        assertEquals("+1.9k", powerPlayLabel(1874))
+        assertEquals("+370", powerPlayLabel(370))
+        assertEquals("\u2212370", powerPlayLabel(-370))
+        val text = "GEN's Baron power play: +2,400 gold."
+        assertEquals(EventType.BARON_POWER_PLAY, EventType.from("baron_power_play", text))
+        assertEquals(EventType.BARON_POWER_PLAY, EventType.from(null, text))
+        assertEquals(EventType.BARON, EventType.from(null, "GEN killed Baron Nashor!"))
     }
 
     @Test

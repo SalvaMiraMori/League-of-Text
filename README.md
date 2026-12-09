@@ -28,7 +28,7 @@
 
 ---
 
-Aplicació Android per seguir en temps real els partits de les grans lligues de *League of Legends* (LCK, LEC, LCS, Mundial, MSI i First Stand). Mostra els partits programats, en directe i acabats, i envia una notificació push de cada esdeveniment dels partits que segueixes: primera sang, multikills, torres, dracs, punt d'ànima i ànima, barons, inhibidors, pauses i resultat.
+Aplicació Android per seguir en temps real els partits de les grans lligues de *League of Legends* (LCK, LEC, LCS, Mundial, MSI i First Stand). Mostra els partits programats, en directe i acabats, i envia una notificació push de cada esdeveniment dels partits que segueixes: primera sang, multikills, torres, dracs, punt d'ànima i ànima, barons (i l'or que ha generat cadascun), inhibidors, pauses i resultat.
 
 La interfície s'inspira en l'app **Riot Mobile**: fons fosc, títols grans, fila de lligues, pestanyes amb subratllat daurat, targetes de partit amb el marcador amagat (ull) i, al detall, el selector de partides 1-5.
 
@@ -40,7 +40,7 @@ La interfície s'inspira en l'app **Riot Mobile**: fons fosc, títols grans, fil
 
 **Fet i funcionant**
 
-- **Backend complet:** les sis Lambdes, la plantilla d'AWS SAM, el model de dades unificat a `Matches` i la generació d'esdeveniments (primera sang, multikills, torres, dracs, punt d'ànima i ànima, barons, inhibidors, larves del Buit, herald, pauses i resultat). Tot amb tests de pytest, inclòs el flux sencer amb dobles en memòria.
+- **Backend complet:** les sis Lambdes, la plantilla d'AWS SAM, el model de dades unificat a `Matches` i la generació d'esdeveniments (primera sang, multikills, torres, dracs, punt d'ànima i ànima, barons i el seu valor en or, inhibidors, larves del Buit, herald, pauses i resultat). Tot amb tests de pytest, inclòs el flux sencer amb dobles en memòria.
 - **App Android:** pantalles Esports (Pròxims · En directe · Resultats, amb filtre per una o diverses lligues i, opcionalment, vista de calendari mensual, setmanal o diària que s'activa al Perfil), detall del partit amb selector de partides i cronologia, Seguint i Perfil. Inici de sessió amb Google, seguiment de partits sense compte, notificacions push agrupades per partit i traducció al català, castellà i anglès.
 - **Estirar per refrescar** a Esports, Seguint i al detall del partit: força una lectura al servidor i reinicia els listeners que havien fallat sense esperar el reintent.
 - **Pestanya inicial i En directe:** en obrir l'app es mostra la primera pestanya que tingui partits (En directe > Pròxims > Resultats). A En directe només hi ha les targetes dels partits, sense calendari ni dies plegables.
@@ -56,13 +56,14 @@ La interfície s'inspira en l'app **Riot Mobile**: fons fosc, títols grans, fil
 - **Dracs i ànima:** la fila de dracs del resum mostra, en lloc del número, una icona per cada drac que ha fet cada equip (les del minimapa del joc, de Riot: infernal, oceà, núvol, muntanya, hextech i tecnoquímic; l'Elder no hi surt), en l'ordre en què els ha fet; tocant-ne una surt el nom. Quan un equip té l'ànima (4 dracs), el fons dels seus dracs es ressalta amb el color de l'element de l'ànima. Si l'espai és just, les icones s'encongeixen. Notificació nova quan un equip arriba al punt d'ànima («GEN reached soul point (cloud soul).»). A la cronologia i al gràfic d'or, els dracs i l'Elder també porten la seva icona de Riot.
 - **Icones de Riot:** els objectius fan servir les icones del minimapa del joc (de CommunityDragon): baró, larves, herald, torres, inhibidors i nexe, a les files d'estadístiques dels equips, a la cronologia i al gràfic d'or. Les kills (espases creuades) fan servir la de l'historial de partides del client; l'or i el CS, icones pròpies vectorials (les de Riot són massa petites). Si no es poden baixar, surten les icones pròpies. Les que no tenen equivalent de Riot (plaques, nivell, visió…) es pinten amb el daurat de les icones del client perquè lliguin amb les de Riot.
 - **Objectius secundaris (GRID):** notificacions noves quan un equip mata larves del Buit (amb quantes: «GEN killed 2 Voidgrubs.», «… (3 in total).») i el herald; la primera torre ja tenia la seva. Al resum de cada equip hi ha dues files noves, **Plaques** (plaques de les torres exteriors fins al minut 14) i **Larves**. Quan un equip mata el baró o l'Elder, sota el nom de l'equip (a la capçalera de la partida) surt una pastilla lila (baró) o cian (Elder) amb la icona de Riot del monstre i el temps de buff que queda (3:00 i 2:30), mentre està actiu. A la cronologia, el resum de cada notificació emesa mentre un equip tenia el buff el mostra igual, amb el temps que quedava en aquell moment.
+- **Valor del baró (GRID):** a la pastilla del buff del baró, al costat del temps que queda, surt en daurat l'or que l'equip ha guanyat amb aquell baró fins ara («+1.2k», el *Baron power play* de GRID), que s'actualitza amb cada lectura. Quan s'acaba el buff (o la partida, si s'acaba abans) arriba una notificació amb el valor final: «GEN's Baron power play: +2,400 gold.». Si un equip té tots dos buffs, les pastilles van una sota l'altra (primer el baró i després l'Elder); les del vermell, en mirall, alineades a la dreta i amb la icona a la dreta.
 
 **Pendent**
 
 - Revocar i regenerar les credencials que encara són a l'historial del repositori antic (vegeu [`docs/CANVIS.md`](docs/CANVIS.md)).
 - Fer el desplegament definitiu del backend amb les credencials noves i comprovar-lo durant una jornada de competició real (amb GRID, quan Open Access hi afegeixi lligues; ara només té Worlds 2026).
 - Afegir tests de la interfície de l'app (ara només hi ha tests unitaris de lectura de dades i de lligues).
-- Més funcionalitats amb les dades de GRID (valor del baró, estadístiques del torneig…), subscripció a equips i competicions, una cronologia en forma d'eix de temps vertical, widgets per a la pantalla d'inici (pròxims partits i partits en directe) i, en últim lloc, la monetització (anuncis amb AdMob i una subscripció de 0,99 €/mes per treure'ls; vegeu [`docs/MODEL_DE_NEGOCI.md`](docs/MODEL_DE_NEGOCI.md)): vegeu el [full de ruta](docs/FULL_DE_RUTA.md).
+- Més funcionalitats amb les dades de GRID (mapa d'estructures, estadístiques del torneig…), subscripció a equips i competicions, una cronologia en forma d'eix de temps vertical, widgets per a la pantalla d'inici (pròxims partits i partits en directe) i, en últim lloc, la monetització (anuncis amb AdMob i una subscripció de 0,99 €/mes per treure'ls; vegeu [`docs/MODEL_DE_NEGOCI.md`](docs/MODEL_DE_NEGOCI.md)): vegeu el [full de ruta](docs/FULL_DE_RUTA.md).
 
 ## Arquitectura
 
@@ -116,7 +117,7 @@ docs/                    Documentació addicional
 | Ruta | Contingut |
 |---|---|
 | `Matches/{matchId}` | `state` (`scheduled` · `live` · `completed`), `startTime`, `bestOf`, `league`, `blockName`, `teams`, `score`, `winnerId` |
-| `Matches/{matchId}/Games/{gameId}` | `number`, `state`, `winnerId`, equips, temps de joc, estadístiques en directe (`stats.blue`, `stats.red`; amb GRID, també `voidGrubs`, `plates` i, mentre dura el buff, `baronBuffUntil` / `elderBuffUntil`) i, amb GRID, el draft (`draft`) i els jugadors per posició (`players.blue`, `players.red`); `goldTimeline` (or de cada equip un cop per minut, per al gràfic d'or) |
+| `Matches/{matchId}/Games/{gameId}` | `number`, `state`, `winnerId`, equips, temps de joc, estadístiques en directe (`stats.blue`, `stats.red`; amb GRID, també `voidGrubs`, `plates` i, mentre dura el buff, `baronBuffUntil` / `elderBuffUntil` i l'or del baró, `baronPowerPlay`) i, amb GRID, el draft (`draft`) i els jugadors per posició (`players.blue`, `players.red`); `goldTimeline` (or de cada equip un cop per minut, per al gràfic d'or) |
 | `…/Games/{gameId}/Notifications/{seq}` | `type`, `text`, `playingTime`, `side`, i estadístiques i jugadors en aquell moment |
 | `Players/{gridPlayerId}` | `name` i `role` (posició apresa dels objectes, per ordenar el draft i els jugadors) |
 | `Users/{uid}` | `subscribedMatches` (només el pot llegir i escriure el mateix usuari) |

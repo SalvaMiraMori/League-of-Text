@@ -71,7 +71,7 @@ internal fun eventIconUrl(type: EventType, text: String): String? = when (type) 
         DragonKind.from(dragonKindFromText(text)).takeIf { it != DragonKind.UNKNOWN }?.iconUrl
     EventType.ELDER -> DragonKind.ELDER.iconUrl
     EventType.KILL -> RiotIcons.KILLS
-    EventType.BARON -> RiotIcons.BARON
+    EventType.BARON, EventType.BARON_POWER_PLAY -> RiotIcons.BARON
     EventType.VOIDGRUBS -> RiotIcons.VOIDGRUB
     EventType.HERALD -> RiotIcons.HERALD
     EventType.TOWER, EventType.FIRST_TOWER -> RiotIcons.TOWER

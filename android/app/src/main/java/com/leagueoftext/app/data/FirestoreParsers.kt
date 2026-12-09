@@ -196,6 +196,7 @@ internal object FirestoreParsers {
         plates = (map["plates"] as? Number)?.toInt(),
         baronBuffUntil = map.int("baronBuffUntil"),
         elderBuffUntil = map.int("elderBuffUntil"),
+        baronPowerPlay = (map["baronPowerPlay"] as? Number)?.toInt(),
         dragonTypes = (map["dragonTypes"] as? List<*>)?.mapNotNull { (it as? String)?.lowercase() },
     )
 

@@ -44,6 +44,9 @@ PLATES_END_S = 14 * 60
 #: Durada dels buffs que es marquen al resum de l'equip mentre estan actius: Mà del Baró (3 min) i
 #: Aspecte del Drac Ancestral (2:30). Es compten des de la lectura en què es veu l'objectiu.
 BUFF_DURATIONS_S = {"baron": 180, "elder": 150}
+#: Un buff del baró que s'ha acabat fa més d'aquests segons ja no s'anuncia (p. ex. un joc desat per
+#: una versió anterior, que no avisava del valor del baró).
+POWER_PLAY_GRACE_S = 120
 #: Dracs elementals que calen per al punt d'ànima i per a l'ànima.
 SOUL_POINT_DRAGONS = 3
 SOUL_DRAGONS = 4
@@ -622,6 +625,7 @@ class Game:
 
         if state == "finished":
             self.ended = True
+        self._end_baron_buffs()
         self._update_plates()
         self._record_gold(force=self.ended)
 
@@ -720,6 +724,37 @@ class Game:
         GRID no diu quan s'acaba (es perd en morir): es compta la durada sencera del buff.
         """
         self.buffs.setdefault(side, {})[kind] = int(self.playing_seconds) + BUFF_DURATIONS_S[kind]
+
+    def baron_power_play(self, side: str) -> Optional[int]:
+        """Or que ha generat fins ara el baró actual de l'equip (``baronPowerPlays`` de GRID), o ``None``.
+
+        És el valor del baró número ``barons`` del fotograma: mentre dura el buff no se'n pot fer
+        un altre (reapareix al cap de 6 minuts). ``None`` si la font no el dona (LoL Esports) o si
+        GRID encara no té l'entrada d'aquest baró.
+        """
+        team = self.last_frame.get(f"{side}Team") or {}
+        values = team.get("baronPowerPlays")
+        barons = int(team.get("barons", 0))
+        if not values or barons <= 0 or barons > len(values):
+            return None
+        return int(values[barons - 1])
+
+    def _end_baron_buffs(self) -> None:
+        """Avisa del valor final del baró quan se n'acaba el buff (o la partida) i el treu de ``buffs``.
+
+        GRID no diu quan es perd el buff per morts: s'avisa quan acaba la durada sencera, quan el
+        valor ja és definitiu. Si el buff encara corria en acabar la partida, s'avisa abans del final.
+        """
+        for side in SIDES:
+            until = (self.buffs.get(side) or {}).get("baron")
+            if until is None or (until > self.playing_seconds and not self.ended):
+                continue
+            del self.buffs[side]["baron"]
+            value = self.baron_power_play(side)
+            if not value or self.playing_seconds - until > POWER_PLAY_GRACE_S:
+                continue
+            name = self.teams[side].name
+            self._emit("baron_power_play", f"{name}'s Baron power play: {value:+,} gold.", side)
 
     def active_buffs(self, side: str) -> dict[str, int]:
         """Buffs actius d'un equip: tipus → temps de joc en què s'acaba."""
@@ -829,6 +864,7 @@ class Game:
 
     def finish(self, winner_team_id: str) -> None:
         self.ended = True
+        self._end_baron_buffs()  # el valor del baró va abans del final
         self.winner = winner_team_id
         side = self.side_of(winner_team_id)
         name = self.teams[side].name if side else winner_team_id
@@ -859,6 +895,8 @@ class Game:
                 stats[side]["plates"] = self.plates[side]
             for kind, until in self.active_buffs(side).items():
                 stats[side][f"{kind}BuffUntil"] = until
+                if kind == "baron" and (value := self.baron_power_play(side)) is not None:
+                    stats[side]["baronPowerPlay"] = value
         return stats
 
     def _emit(self, event_type: str, text: str, side: Optional[str] = None) -> None:

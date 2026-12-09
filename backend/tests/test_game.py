@@ -256,11 +256,14 @@ def test_gold_timeline_late_start_and_roundtrip(window, make_frame, make_team):
 # --------------------------------------------------------------------------- objectius secundaris
 
 
-def grid_team(offset=0, grubs=0, heralds=0, plates=0, **kwargs):
+def grid_team(offset=0, grubs=0, heralds=0, plates=0, baronPowerPlays=None, **kwargs):
     """Fotograma d'equip amb els camps que només dona GRID."""
     from conftest import team_frame
 
-    return {**team_frame(offset=offset, **kwargs), "voidGrubs": grubs, "heralds": heralds, "turretPlates": plates}
+    frame = {**team_frame(offset=offset, **kwargs), "voidGrubs": grubs, "heralds": heralds, "turretPlates": plates}
+    if baronPowerPlays is not None:
+        frame["baronPowerPlays"] = baronPowerPlays
+    return frame
 
 
 def ts(seconds):
@@ -336,3 +339,42 @@ def test_late_start_does_not_start_buffs(window, make_frame, deepcopy):
     late["frames"] = [{**make_frame(ts(1800), blue=grid_team(barons=1)), "clockSeconds": 1800}]
     game = Game.start("m1", "g1", late, 1)
     assert "baronBuffUntil" not in game.current_stats()["blue"]
+
+
+def test_baron_power_play_is_shown_and_announced_when_the_buff_ends(window, make_frame):
+    game, _ = start(window)
+    game.update(make_frame(ts(1500), blue=grid_team(barons=1, baronPowerPlays=[0]), red=grid_team(offset=5)))
+    assert game.drain_events()[-1].stats["blue"]["baronPowerPlay"] == 0
+    game.update(make_frame(ts(1560), blue=grid_team(barons=1, baronPowerPlays=[1250], kills={1: 1}), red=grid_team(offset=5)))
+    kill = game.drain_events()[-1]
+    assert kill.stats["blue"]["baronPowerPlay"] == 1250  # el valor actual, sota el temps del buff
+    assert "baronPowerPlay" not in kill.stats["red"]
+    game.update(make_frame(ts(1680), blue=grid_team(barons=1, baronPowerPlays=[2400], kills={1: 1}), red=grid_team(offset=5)))
+    events = game.drain_events()
+    assert texts(events) == ["T1's Baron power play: +2,400 gold."]
+    assert events[0].type == "baron_power_play" and events[0].side == "blue"
+    assert "baronPowerPlay" not in events[0].stats["blue"]
+    # Només una vegada, i el segon baró fa servir la seva entrada.
+    game.update(make_frame(ts(1700), blue=grid_team(barons=1, baronPowerPlays=[2400], kills={1: 2}), red=grid_team(offset=5)))
+    assert "power play" not in " ".join(texts(game.drain_events()))
+    game.update(make_frame(ts(2100), blue=grid_team(barons=2, baronPowerPlays=[2400, 300]), red=grid_team(offset=5)))
+    assert game.current_stats()["blue"]["baronPowerPlay"] == 300
+
+
+def test_baron_power_play_is_announced_before_the_end_of_the_game(window, make_frame):
+    game, _ = start(window)
+    game.update(make_frame(ts(1500), blue=grid_team(barons=1, baronPowerPlays=[0]), red=grid_team(offset=5)))
+    game.update(make_frame(ts(1590), blue=grid_team(barons=1, baronPowerPlays=[3100]), red=grid_team(offset=5)))
+    game.drain_events()
+    from conftest import BLUE_ID
+
+    game.finish(BLUE_ID)
+    assert texts(game.drain_events()) == ["T1's Baron power play: +3,100 gold.", "T1 wins the game!"]
+
+
+def test_baron_power_play_without_grid_values_is_silent(window, make_frame):
+    game, _ = start(window)
+    game.update(make_frame(ts(1500), blue=grid_team(barons=1), red=grid_team(offset=5)))
+    game.update(make_frame(ts(1700), blue=grid_team(barons=1), red=grid_team(offset=5)))
+    assert "power play" not in " ".join(texts(game.drain_events()))
+    assert game.buffs.get("blue") == {}

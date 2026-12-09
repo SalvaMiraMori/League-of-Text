@@ -81,6 +81,11 @@ data class TeamStats(
     /** Temps de joc (segons) en què s'acaba el buff de l'Elder; 0 si l'equip no el té. */
     val elderBuffUntil: Int = 0,
     /**
+     * Or que ha generat fins ara el baró actiu de l'equip («Baron power play», només GRID), o `null`
+     * si l'equip no té el buff o la font no el dona. Surt a la pastilla del buff, sota el temps.
+     */
+    val baronPowerPlay: Int? = null,
+    /**
      * Dracs de l'equip per ordre («ocean», «cloud»…, i «elder» per a l'Elder), de `dragonTypes`.
      * `null` a les notificacions antigues que només tenen el número: aleshores es mostra [dragons].
      */
@@ -225,6 +230,9 @@ fun goldDiffLabel(diff: Int): String {
     return if (tenths % 10 == 0L) "${tenths / 10}k" else "${tenths / 10}.${tenths % 10}k"
 }
 
+/** Or generat per un baró, amb signe i curt: 2400 -> "+2.4k", -370 -> "−370" (vegeu [goldDiffLabel]). */
+fun powerPlayLabel(value: Int): String = (if (value < 0) "\u2212" else "+") + goldDiffLabel(value)
+
 /** Abreviatura d'una posició del backend ("TOP", "JGL", "MID", "ADC", "SUP"), o buida si no se sap. */
 fun positionLabel(role: String): String = when (role) {
     "top" -> "TOP"
@@ -352,7 +360,7 @@ enum class EventSide { BLUE, RED }
 /** Tipus d'esdeveniment que genera el backend (camp ``type``). */
 enum class EventType {
     DRAFT, GAME_START, GAME_END, KILL, FIRST_BLOOD, MULTIKILL, TOWER, FIRST_TOWER, INHIBITOR,
-    BARON, DRAGON, ELDER, SOUL, SOUL_POINT, VOIDGRUBS, HERALD, PAUSE, UNPAUSE, OTHER;
+    BARON, BARON_POWER_PLAY, DRAGON, ELDER, SOUL, SOUL_POINT, VOIDGRUBS, HERALD, PAUSE, UNPAUSE, OTHER;
 
     companion object {
         fun from(value: String?, text: String): EventType = when (value) {
@@ -366,6 +374,7 @@ enum class EventType {
             "first_tower" -> FIRST_TOWER
             "inhibitor" -> INHIBITOR
             "baron" -> BARON
+            "baron_power_play" -> BARON_POWER_PLAY
             "dragon" -> DRAGON
             "elder" -> ELDER
             "soul" -> SOUL
@@ -390,6 +399,7 @@ enum class EventType {
                 "first tower" in t -> FIRST_TOWER
                 "tower" in t -> TOWER
                 "inhibitor" in t -> INHIBITOR
+                "power play" in t -> BARON_POWER_PLAY
                 "baron" in t -> BARON
                 "soul point" in t -> SOUL_POINT
                 "soul" in t -> SOUL
