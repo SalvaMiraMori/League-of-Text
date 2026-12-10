@@ -91,7 +91,7 @@ def test_series_to_event_has_lolesports_shape():
     assert event["state"] == "unstarted"
     assert event["startTime"] == "2026-11-14T19:00:00Z"
     assert event["blockName"] == "Knockouts"
-    assert event["league"] == {"id": "831635", "name": "Worlds", "slug": "worlds", "image": ""}
+    assert event["league"] == {"id": "831635", "name": "Worlds", "slug": "worlds", "image": "x"}
     assert [g["id"] for g in event["match"]["games"]] == [f"3012986-{n}" for n in range(1, 6)]
 
     match = Match.from_event(event)

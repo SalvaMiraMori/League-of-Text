@@ -64,6 +64,15 @@ def _esports_get(path: str, **params) -> dict:
     return response.json()
 
 
+# --------------------------------------------------------------------------- lligues
+
+
+def get_leagues() -> list[dict]:
+    """Totes les lligues de LoL Esports: ``[{"id", "slug", "name", "region", "image", ...}]``.
+    Es fa servir per als logotips (vegeu :mod:`league_logos`)."""
+    return _esports_get("getLeagues")["data"]["leagues"]
+
+
 # --------------------------------------------------------------------------- calendari
 
 

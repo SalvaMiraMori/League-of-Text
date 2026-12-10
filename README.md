@@ -46,6 +46,7 @@ La interfície s'inspira en l'app **Riot Mobile**: fons fosc, títols grans, fil
 - **Pestanya inicial i En directe:** en obrir l'app es mostra la primera pestanya que tingui partits (En directe > Pròxims > Resultats). A En directe només hi ha les targetes dels partits, sense calendari ni dies plegables.
 - **Dades de demostració:** amb `leagueoftext.mockData=true` a `android/gradle.properties` (només en compilacions de debug), Pròxims i En directe mostren partits inventats amb hores relatives al moment d'obrir l'app. Les partides en directe avancen soles: el rellotge corre i hi apareixen esdeveniments nous. A la quarta partida de FNC contra G2, FNC té el buff del baró i G2 el de l'Elder, per veure'n els indicadors. Resultats continua llegint Firestore. Vegeu `data/MockMatchRepository.kt`.
 - **Fila de lligues fixa:** LCK, LEC, LCS, Mundial, MSI i First Stand surten sempre, encara que la pestanya no en tingui partits, i conserven el logotip un cop vist.
+- **Logotips de les competicions:** cada partit i competició es desa amb el logotip de la seva lliga (fila de lligues, targetes dels partits i pestanya Competicions). Surt del torneig de GRID (`logoUrl` del torneig o del seu pare) i, si GRID no en dona, del logotip oficial de l'API de LoL Esports (`getLeagues`, que es demana com a molt cada 6 hores i només si hi ha `LOLESPORTS_API_KEY`). Si no se'n troba cap, l'app continua mostrant les inicials. Lògica a `league_logos.py`; `scripts/update_league_logos.py` omple els partits i les competicions ja desats.
 - **Migració del model antic** (`backend/scripts/migrate_legacy_collections.py`): reconstrueix el marcador i el guanyador dels partits acabats (el backend antic no desava l'última victòria), descarta els partits obsolets, estalvia quota de Firestore i es pot reprendre. L'opció `--scores-only` corregeix només els marcadors de partits ja migrats.
 - **Compilació actualitzada:** Kotlin 2.4.21, AGP 9.5.3 i Gradle 9.9.2, amb el dimoni de Gradle sobre JDK 25.
 - **Dades oficials de GRID:** el backend llegeix els partits de l'API oficial de GRID (Riot Games Open Access) per defecte, amb l'API de LoL Esports com a alternativa (`DATA_SOURCE`). Vegeu [`docs/GRID_API.md`](docs/GRID_API.md).
@@ -154,7 +155,7 @@ Si tens dades del model antic (`ScheduledMatches`, `LiveMatches`, `CompletedMatc
 | `google-services.json` | `android/app/` | Consola de Firebase → Configuració del projecte → App Android. Per iniciar sessió amb Google ha d'incloure un client OAuth de tipus web (s'hi afegeix sol en activar el proveïdor Google a Authentication). |
 | Clau del compte de servei de Firebase | AWS Secrets Manager (`FirebaseCredentialsSecretArn`) o, en local, `GOOGLE_APPLICATION_CREDENTIALS` | Consola de Firebase → Comptes de servei → Genera una clau privada |
 | Clau de l'API de GRID | AWS Secrets Manager (`GridApiKeySecretArn`); en local, `GRID_API_KEY` al `.env` de l'arrel | Compte de Riot Games Open Access a grid.gg |
-| Clau de l'API de LoL Esports (només amb `DATA_SOURCE=lolesports`) | Paràmetre `LolEsportsApiKey` (variable `LOLESPORTS_API_KEY`) | Valor de la capçalera `x-api-key` de `esports-api.lolesports.com` |
+| Clau de l'API de LoL Esports (obligatòria amb `DATA_SOURCE=lolesports`; amb GRID, opcional, per als logotips de les lligues) | Paràmetre `LolEsportsApiKey` (variable `LOLESPORTS_API_KEY`) | Valor de la capçalera `x-api-key` de `esports-api.lolesports.com` |
 
 ## Posada en marxa
 
@@ -210,6 +211,8 @@ Per veure quines properes competicions trobaria `GetScheduledMatches` a GRID: `p
 Per importar a Firestore partits que ja s'han jugat (p. ex. el Mundial 2026): `python backend/scripts/import_grid_series.py` (simulació) i després amb `--apply`. Si GRID no respon a temps amb alguna sèrie, l'script la torna a provar, continua amb la resta i al final diu com repetir les que han fallat. Vegeu [`docs/GRID_API.md`](docs/GRID_API.md#importar-partits-ja-jugats). En acabar, l'script també calcula la classificació i les estadístiques de les competicions importades.
 
 Per crear les pàgines dels equips (pestanya Equips) dels partits que ja hi havia a Firestore: `python backend/scripts/update_teams.py` (simulació, mostra la regió, el balanç i la plantilla de cada equip) i després amb `--apply`. Els colors dels equips només hi són als partits desats des que es demanen a GRID: per tenir-los al Mundial 2026, torna a executar abans `import_grid_series.py --apply` (que ja actualitza els equips en acabar).
+
+Per posar el logotip de la lliga als partits i a les competicions desats abans que el backend el desés: `python backend/scripts/update_league_logos.py` (simulació) i després amb `--apply`. Fa servir el torneig de GRID, l'API de LoL Esports (si hi ha `LOLESPORTS_API_KEY` al `.env`) i, si no, el logotip d'un altre partit de la mateixa lliga.
 
 Per calcular les competicions dels partits que ja hi havia a Firestore (i afegir-los `competitionId`, `phase` i `teamIds`): `python backend/scripts/update_competitions.py` (simulació) i després amb `--apply`. Per tenir les estadístiques de primera sang, primera torre, primer drac i primer baró del Mundial 2026, torna a executar abans `import_grid_series.py --apply`.
 

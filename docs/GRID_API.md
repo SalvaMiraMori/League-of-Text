@@ -162,6 +162,7 @@ Variables:
 - **Paginació:** com a màxim 50 resultats per pàgina. Si `hasNextPage` és `true`, torna a fer la consulta amb `after` = `endCursor`.
 - **Filtre per ids:** un cop coneguts els ids del pas 2, és més precís filtrar per `tournament: { id: { in: ["<id>"] }, includeChildren: { equals: true } }` que pel nom.
 - **Logotips i colors:** `logoUrl`, `colorPrimary` i `colorSecondary` dels equips poden substituir els logotips que ara es desen a Firestore.
+- **Logotips de les lligues:** el backend demana també el `logoUrl` del torneig i del seu pare (`parent { id name logoUrl }`). Si tots dos són buits, fa servir el logotip de `getLeagues` de l'API de LoL Esports (`league_logos.py`).
 - `productServiceLevels` indica si GRID té dades completes (`FULL`), parcials (`LIMITED`) o cap (`NONE`) de cada sèrie.
 - No hi ha cap consulta que retorni «les sèries en directe ara». GRID recomana consultar Central Data cada 15–30 minuts buscant les sèries programades entre 4 hores abans i 1 hora després d'ara.
 

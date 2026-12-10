@@ -30,7 +30,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from . import champions, competitions, config
+from . import champions, competitions, config, league_logos
 from .positions import is_quest_reward, role_from_items
 from .lolesports import format_timestamp, format_window_time, next_window_start, parse_timestamp  # noqa: F401
 
@@ -78,7 +78,7 @@ SERIES_FIELDS = """
   id
   startTimeScheduled
   format { nameShortened }
-  tournament { id name nameShortened logoUrl parent { id name } }
+  tournament { id name nameShortened logoUrl parent { id name logoUrl } }
   teams { baseInfo { id name nameShortened logoUrl colorPrimary colorSecondary } }
 """
 
@@ -339,7 +339,10 @@ def series_to_event(series: dict, state: str, leagues: tuple[str, ...] | None = 
         # Competició (edició del torneig) i fase: vegeu competitions.py.
         "competition": competitions.competition_for(league, start_time, tournament_name),
         "phase": competitions.phase_for(block_name, str(tournament.get("id", ""))),
-        "league": {"id": str(tournament.get("id", "")), "name": league, "slug": league_slug(league), "image": ""},
+        # Logotip: el del torneig (o el del seu pare) a GRID i, si no n'hi ha, el de LoL Esports.
+        "league": {"id": str(tournament.get("id", "")), "name": league, "slug": league_slug(league),
+                   "image": league_logos.logo_for(league, tournament.get("logoUrl") or "",
+                                                  (tournament.get("parent") or {}).get("logoUrl") or "")},
         "match": {
             "id": series_id,
             "strategy": {"type": "bestOf", "count": count},
@@ -469,13 +472,15 @@ def upcoming_competitions(now: datetime | None = None, leagues: tuple[str, ...] 
         ]
         phases.sort(key=lambda p: (p["startTime"] or start, p["name"]))
         league = entry["league"]
+        logo = league_logos.logo_for(league, root.get("logoUrl") or "",
+                                     *(t.get("logoUrl") or "" for t in tournaments))
         found.append(
             {
                 "competition": entry["competition"],
-                "league": {"name": league, "slug": league_slug(league), "image": root.get("logoUrl") or ""},
+                "league": {"name": league, "slug": league_slug(league), "image": logo},
                 "tournament": {
                     "id": str(root["id"]),
-                    "logoUrl": root.get("logoUrl") or "",
+                    "logoUrl": logo,
                     "startTime": start,
                     "endTime": end,
                     "phases": phases,

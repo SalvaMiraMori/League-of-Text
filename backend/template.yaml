@@ -20,7 +20,7 @@ Parameters:
     Type: String
     NoEcho: true
     Default: ""
-    Description: Valor de la capçalera x-api-key de esports-api.lolesports.com. Obligatòria si DataSource = lolesports
+    Description: Valor de la capçalera x-api-key de esports-api.lolesports.com. Obligatòria si DataSource = lolesports; amb grid, opcional (logotips de les lligues)
   FirebaseCredentialsSecretArn:
     Type: String
     Description: ARN del secret de Secrets Manager amb el JSON del compte de servei de Firebase
