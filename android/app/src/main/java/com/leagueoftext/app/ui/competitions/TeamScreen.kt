@@ -1,6 +1,7 @@
 package com.leagueoftext.app.ui.competitions
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -19,7 +21,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -147,6 +152,7 @@ fun TeamRoute(
     teamId: String,
     onBack: () -> Unit,
     onOpenMatch: (String) -> Unit,
+    onOpenTeamPage: (String) -> Unit,
 ) {
     val container = LocalContext.current.appContainer
     val viewModel: TeamViewModel = viewModel(
@@ -178,6 +184,8 @@ fun TeamRoute(
                     }
                     else -> {
                         item(key = "header") { TeamHeader(team, state) }
+                        // Pàgina general de l'equip (pestanya Equips): plantilla i partits de totes les competicions.
+                        item(key = "team-page") { TeamPageLink { onOpenTeamPage(teamId) } }
                         val stats = state.stats
                         when {
                             stats == null || stats.games == 0 -> item(key = "no-stats") {
@@ -231,6 +239,27 @@ private fun LazyListScope.teamMatches(
 }
 
 @Composable
+private fun TeamPageLink(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Groups, contentDescription = null, tint = RiotColors.IconGold, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            stringResource(R.string.team_open_page),
+            style = MaterialTheme.typography.labelLarge,
+            color = RiotColors.TextPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = RiotColors.TextTertiary)
+    }
+}
+
+@Composable
 private fun TeamHeader(team: Team, state: TeamUiState) {
     Row(
         modifier = Modifier
@@ -264,8 +293,9 @@ private fun TeamHeader(team: Team, state: TeamUiState) {
 /** Una casella de la graella d'estadístiques de l'equip. */
 private data class Tile(val label: String, val value: String, val detail: String? = null)
 
+/** Graella d'estadístiques de l'equip a la competició. També a la pàgina de l'equip (pestanya Equips). */
 @Composable
-private fun TeamStatsCard(stats: TeamCompetitionStats) {
+internal fun TeamStatsCard(stats: TeamCompetitionStats) {
     val tiles = buildList {
         add(Tile(stringResource(R.string.metric_win_rate), percentLabel(stats.winRate), stringResource(R.string.stats_games_record, stats.wins, stats.losses)))
         add(Tile(stringResource(R.string.metric_duration), Formatters.clock(stats.avgDuration)))
@@ -319,9 +349,13 @@ private fun StatTile(tile: Tile, modifier: Modifier) {
     }
 }
 
-/** Targeta d'un jugador: posició, nom, partides, KDA i mitjanes, i els campions que ha jugat. */
+/**
+ * Targeta d'un jugador: posició, nom, partides, KDA i mitjanes, i els campions que ha jugat. També a
+ * la pàgina de l'equip (pestanya Equips). [starter]: «Titular» (`true`) o «Suplent» (`false`) al
+ * costat del nom; `null`, res.
+ */
 @Composable
-private fun PlayerCard(player: PlayerCompetitionStats, modifier: Modifier = Modifier) {
+internal fun PlayerCard(player: PlayerCompetitionStats, modifier: Modifier = Modifier, starter: Boolean? = null) {
     val (kills, deaths, assists) = player.averageKda()
     Column(
         modifier
@@ -349,8 +383,17 @@ private fun PlayerCard(player: PlayerCompetitionStats, modifier: Modifier = Modi
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f, fill = starter == null),
             )
+            if (starter != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(if (starter) R.string.team_roster_starter else R.string.team_roster_sub),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (starter) RiotColors.Win else RiotColors.TextTertiary,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Hint(pluralStringResource(R.plurals.player_games, player.games, player.games, player.wins))
         }
         Spacer(Modifier.height(10.dp))

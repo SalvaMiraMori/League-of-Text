@@ -26,6 +26,10 @@ entre ``ScheduledMatches``, ``LiveMatches`` i ``CompletedMatches``)::
     Competitions/{competitionId}: classificació de cada fase i dades de la competició
         Teams/{teamId}: estadístiques de l'equip i dels seus jugadors   (vegeu competitions.py)
 
+    Teams/{teamId}: pàgina de l'equip: dades, colors, regió, balanç, plantilla i competicions
+        (vegeu teams.py). ``aliases``: els altres ids del mateix equip (p. ex. els de l'API de LoL
+        Esports dels partits antics), que no tenen document propi. L'historial de partits són els ``Matches`` amb ``teamIds`` que el contenen.
+
     Users/{uid}: subscribedMatches[...], subscribedTeams[...], subscribedCompetitions[...]   (l'escriu l'app)
 
 Cada partit porta també ``competition{id, name}``, ``competitionId``, ``phase{id, name}`` i
@@ -41,7 +45,7 @@ from typing import Iterable, Optional
 import firebase_admin
 from firebase_admin import credentials, firestore
 
-from . import competitions, config
+from . import competitions, config, teams
 from .game import Game, GameEvent
 from .match import Match, team_from_api
 
@@ -100,9 +104,14 @@ def match_document_from_event(event: dict) -> dict:
     """Camps visibles per l'app a partir d'un esdeveniment de l'API."""
     details = event.get("match") or {}
     league = event.get("league") or {}
-    teams = [team_from_api(t).to_dict() for t in (details.get("teams") or event.get("teams") or [])]
-    for team in teams:
+    raw_teams = details.get("teams") or event.get("teams") or []
+    teams = [team_from_api(t).to_dict() for t in raw_teams]
+    for team, raw in zip(teams, raw_teams):
         team.pop("wins", None)
+        # Colors de GRID (pàgina de l'equip): es conserven si l'esdeveniment els porta.
+        for key in ("color", "colorSecondary"):
+            if raw.get(key):
+                team[key] = raw[key]
     best_of = int((details.get("strategy") or {}).get("count") or 1)
     competition = event.get("competition") or competitions.competition_for(league.get("name", ""), event["startTime"])
     phase = event.get("phase") or competitions.phase_for(event.get("blockName", ""), str(league.get("id", "")))
@@ -372,7 +381,11 @@ def save_upcoming_competition(info: dict) -> str:
 
 
 def refresh_competition_of(match_id: str) -> None:
-    """Actualitza la competició d'un partit. Un error aquí no ha d'aturar el seguiment del partit."""
+    """Actualitza la competició d'un partit i les pàgines dels seus dos equips (``Teams``).
+
+    Un error aquí no ha d'aturar el seguiment del partit.
+    """
+    data = {}
     try:
         data = get_match(match_id) or {}
         competition_id = data.get("competitionId")
@@ -380,4 +393,94 @@ def refresh_competition_of(match_id: str) -> None:
             refresh_competition(competition_id)
     except Exception:  # noqa: BLE001
         log.exception("No s'ha pogut actualitzar la competició del partit %s", match_id)
+    try:
+        refresh_teams(data.get("teamIds") or competitions.team_ids(data))
+    except Exception:  # noqa: BLE001
+        log.exception("No s'han pogut actualitzar els equips del partit %s", match_id)
+
+
+# --------------------------------------------------------------------------- equips
+
+
+def team_matches(team_ids) -> list[dict]:
+    """Tots els partits d'un equip (un id o tots els seus ids): ``teamIds`` ``array-contains`` o
+    ``array-contains-any`` (com a molt 30 ids per consulta). No cal cap índex compost."""
+    ids = sorted({str(t) for t in ([team_ids] if isinstance(team_ids, str) else team_ids) if t})
+    found: dict[str, dict] = {}
+    for start in range(0, len(ids), 30):
+        chunk = ids[start:start + 30]
+        query = (_where(db().collection(MATCHES), "teamIds", "array_contains", chunk[0]) if len(chunk) == 1
+                 else _where(db().collection(MATCHES), "teamIds", "array_contains_any", chunk))
+        for snap in query.stream():
+            doc = snap.to_dict() or {}
+            found[snap.id] = {**doc, "esportsMatchId": doc.get("esportsMatchId") or snap.id}
+    return list(found.values())
+
+
+def team_games(match_id: str) -> list[dict]:
+    games = match_ref(match_id).collection(GAMES).select(teams.GAME_FIELDS)
+    return [snap.to_dict() or {} for snap in games.stream()]
+
+
+def team_group(team_id: str) -> set[str]:
+    """Tots els ids del mateix equip que ``team_id`` (vegeu :mod:`teams`): els de les pàgines
+    d'equip ja desades amb el mateix codi (o que el tenen com a àlies)."""
+    ids = {str(team_id)}
+    info = teams.team_info(team_id, team_matches(team_id))
+    collection = db().collection(TEAMS)
+    queries = [_where(collection, "aliases", "array_contains", str(team_id))]
+    if info:
+        key = teams.team_key(info)
+        for code in {key, *(old for old, new in teams.CODE_ALIASES.items() if new == key)}:
+            queries.append(_where(collection, "code", "==", code))
+    for query in queries:
+        for snap in query.stream():
+            ids.add(snap.id)
+            ids.update(str(a) for a in (snap.to_dict() or {}).get("aliases") or [])
+    return ids
+
+
+def save_team_group(team_ids) -> Optional[dict]:
+    """Calcula i desa la pàgina d'un equip a partir de tots els seus ids; esborra els documents
+    dels ids que han passat a ser àlies (equips duplicats). Retorna el document (o ``None``).
+
+    Els equips sense plantilla (cap partida amb jugadors: p. ex. els que només surten als partits
+    antics de l'API de LoL Esports, o els que encara no han jugat) no tenen pàgina: si en tenien
+    una, s'esborra."""
+    matches = team_matches(team_ids)
+    games = {m["esportsMatchId"]: team_games(m["esportsMatchId"]) for m in matches if m.get("state") != SCHEDULED}
+    doc = teams.build_team(team_ids, matches, games)
+    collection = db().collection(TEAMS)
+    batch = db().batch()
+    if doc is None or not teams.has_roster(doc):
+        for team_id in sorted({str(t) for t in ([team_ids] if isinstance(team_ids, str) else team_ids) if t}):
+            batch.delete(collection.document(team_id))
+        batch.commit()
+        return None
+    batch.set(collection.document(doc["id"]), {**doc, "updatedAt": firestore.SERVER_TIMESTAMP})
+    for alias in doc["aliases"]:
+        batch.delete(collection.document(alias))
+    batch.commit()
+    return doc
+
+
+def refresh_teams(team_ids: Iterable[str]) -> int:
+    """Torna a calcular les pàgines ``Teams/{teamId}`` dels equips donats i les desa.
+
+    Cada id s'amplia amb els altres ids del mateix equip (:func:`team_group`) i es fa una sola
+    pàgina per equip. Es crida quan comença o s'acaba un partit o un joc (:func:`refresh_competition_of`),
+    des de ``GetScheduledMatches`` per als equips dels partits nous, i des de
+    ``scripts/update_teams.py`` i ``import_grid_series.py --apply``. Retorna quantes n'ha desat.
+    """
+    saved, done = 0, set()
+    for team_id in sorted({str(t) for t in team_ids if t}):
+        if team_id in done:
+            continue
+        group = team_group(team_id)
+        done |= group
+        if save_team_group(group) is not None:
+            saved += 1
+    if saved:
+        log.info("Pàgines d'equip actualitzades: %d", saved)
+    return saved
 

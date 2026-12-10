@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Leaderboard
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,6 +48,8 @@ import com.leagueoftext.app.ui.esports.EsportsRoute
 import com.leagueoftext.app.ui.following.FollowingRoute
 import com.leagueoftext.app.ui.match.MatchDetailRoute
 import com.leagueoftext.app.ui.profile.ProfileRoute
+import com.leagueoftext.app.ui.teams.TeamProfileRoute
+import com.leagueoftext.app.ui.teams.TeamsRoute
 import com.leagueoftext.app.ui.theme.RiotColors
 
 /** Demana el permís de notificacions (Android 13+) quan l'usuari segueix un partit. */
@@ -56,14 +58,19 @@ val LocalRequestNotificationPermission = staticCompositionLocalOf<() -> Unit> { 
 private object Routes {
     const val ESPORTS = "esports"
     const val COMPETITIONS = "competitions"
+    const val TEAMS = "teams"
+    /** Seguint: ja no és a la barra inferior, s'obre des del Perfil. */
     const val FOLLOWING = "following"
     const val PROFILE = "profile"
     const val MATCH = "match/{matchId}"
     const val COMPETITION = "competition/{competitionId}"
     const val TEAM = "competition/{competitionId}/team/{teamId}"
+    /** Pàgina de l'equip (pestanya Equips): plantilla, detalls i tots els seus partits. */
+    const val TEAM_PROFILE = "team/{teamId}"
     fun match(id: String) = "match/$id"
     fun competition(id: String) = "competition/${Uri.encode(id)}"
     fun team(competitionId: String, teamId: String) = "competition/${Uri.encode(competitionId)}/team/${Uri.encode(teamId)}"
+    fun teamProfile(teamId: String) = "team/${Uri.encode(teamId)}"
 }
 
 private data class TopLevel(val route: String, val labelRes: Int, val icon: ImageVector)
@@ -71,7 +78,7 @@ private data class TopLevel(val route: String, val labelRes: Int, val icon: Imag
 private val topLevel = listOf(
     TopLevel(Routes.ESPORTS, R.string.tab_esports, Icons.Filled.EmojiEvents),
     TopLevel(Routes.COMPETITIONS, R.string.tab_competitions, Icons.Filled.Leaderboard),
-    TopLevel(Routes.FOLLOWING, R.string.tab_following, Icons.Filled.Notifications),
+    TopLevel(Routes.TEAMS, R.string.tab_teams, Icons.Filled.Groups),
     TopLevel(Routes.PROFILE, R.string.tab_profile, Icons.Filled.Person),
 )
 
@@ -155,7 +162,9 @@ fun LeagueOfTextNavHost(pendingMatchId: String?, onPendingMatchHandled: () -> Un
                         competitionId = competitionId,
                         onBack = { navController.popBackStack() },
                         onOpenMatch = { navController.navigate(Routes.match(it)) },
-                        onOpenTeam = { navController.navigate(Routes.team(competitionId, it)) },
+                        // La classificació, el quadre i la taula d'equips obren la pàgina de l'equip (pestanya
+                        // Equips); les estadístiques de l'equip en aquesta competició s'obren des d'allà.
+                        onOpenTeam = { navController.navigate(Routes.teamProfile(it)) },
                     )
                 }
                 composable(
@@ -170,16 +179,40 @@ fun LeagueOfTextNavHost(pendingMatchId: String?, onPendingMatchHandled: () -> Un
                         teamId = entry.arguments?.getString("teamId").orEmpty(),
                         onBack = { navController.popBackStack() },
                         onOpenMatch = { navController.navigate(Routes.match(it)) },
+                        onOpenTeamPage = { teamId ->
+                            // Si s'hi ha arribat des de la pàgina de l'equip, s'hi torna (sense apilar-ne una altra).
+                            val previous = navController.previousBackStackEntry
+                            if (previous?.destination?.route == Routes.TEAM_PROFILE && previous.arguments?.getString("teamId") == teamId) {
+                                navController.popBackStack()
+                            } else {
+                                navController.navigate(Routes.teamProfile(teamId)) { launchSingleTop = true }
+                            }
+                        },
+                    )
+                }
+                composable(Routes.TEAMS) {
+                    TeamsRoute(onOpenTeam = { navController.navigate(Routes.teamProfile(it)) })
+                }
+                composable(
+                    route = Routes.TEAM_PROFILE,
+                    arguments = listOf(navArgument("teamId") { type = NavType.StringType }),
+                ) { entry ->
+                    TeamProfileRoute(
+                        teamId = entry.arguments?.getString("teamId").orEmpty(),
+                        onBack = { navController.popBackStack() },
+                        onOpenMatch = { navController.navigate(Routes.match(it)) },
+                        onOpenCompetitionTeam = { competitionId, teamId -> navController.navigate(Routes.team(competitionId, teamId)) },
                     )
                 }
                 composable(Routes.FOLLOWING) {
                     FollowingRoute(
                         onOpenMatch = { navController.navigate(Routes.match(it)) },
                         onOpenCompetition = { navController.navigate(Routes.competition(it)) },
-                        onOpenTeam = { competitionId, teamId -> navController.navigate(Routes.team(competitionId, teamId)) },
+                        onOpenTeam = { navController.navigate(Routes.teamProfile(it)) },
+                        onBack = { navController.popBackStack() },
                     )
                 }
-                composable(Routes.PROFILE) { ProfileRoute() }
+                composable(Routes.PROFILE) { ProfileRoute(onOpenFollowing = { navController.navigate(Routes.FOLLOWING) }) }
                 composable(
                     route = Routes.MATCH,
                     arguments = listOf(navArgument("matchId") { type = NavType.StringType }),

@@ -88,6 +88,8 @@ def env(monkeypatch):
     pushes, calls, topics, refreshed = [], [], [], []
     monkeypatch.setattr(store, "refresh_competition_of", refreshed.append)
     monkeypatch.setattr(store, "refresh_competition", refreshed.append)
+    refreshed_teams = []
+    monkeypatch.setattr(store, "refresh_teams", lambda ids: refreshed_teams.append(set(ids)) or len(set(ids)))
     saved_competitions = []
 
     def save_upcoming_competition(info):
@@ -116,7 +118,7 @@ def env(monkeypatch):
     monkeypatch.setattr(scheduling.Scheduler, "remove_polling_target", lambda self, logical, tid: polling.pop(tid, None))
     monkeypatch.setattr(scheduling.Scheduler, "invoke_async", lambda self, logical, payload: calls.append(("invoke", logical, payload)))
     return SimpleNamespace(store=fake, pushes=pushes, calls=calls, polling=polling, topics=topics, refreshed=refreshed,
-                           saved_competitions=saved_competitions)
+                           saved_competitions=saved_competitions, refreshed_teams=refreshed_teams)
 
 
 def test_full_match_flow(env, monkeypatch, window):
@@ -131,8 +133,11 @@ def test_full_match_flow(env, monkeypatch, window):
     competition_id = env.store.matches["m1"]["competitionId"]
     assert competition_id and env.refreshed == [competition_id]  # la competició ja surt a l'app
     assert env.store.matches["m1"]["teamIds"] == [BLUE_ID, RED_ID]
-    # Una segona execució sense canvis no torna a programar res.
+    # Les pàgines dels dos equips (pestanya Equips) es creen amb el partit.
+    assert env.refreshed_teams == [{BLUE_ID, RED_ID}] and result["teamsUpdated"] == 2
+    # Una segona execució sense canvis no torna a programar res (ni toca els equips).
     assert get_scheduled_matches.lambda_handler({}, CONTEXT)["skipped"] == 1
+    assert len(env.refreshed_teams) == 1
 
     # 2. MatchIsLiveScheduler -> objectiu a MatchIsLive.
     match_is_live_scheduler.lambda_handler({"matchId": "m1"}, CONTEXT)

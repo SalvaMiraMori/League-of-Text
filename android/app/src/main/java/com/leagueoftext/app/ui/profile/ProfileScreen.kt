@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -163,7 +164,7 @@ class ProfileViewModel(private val container: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun ProfileRoute() {
+fun ProfileRoute(onOpenFollowing: () -> Unit = {}) {
     val context = LocalContext.current
     val container = context.appContainer
     val viewModel: ProfileViewModel = viewModel(factory = viewModelFactory { initializer { ProfileViewModel(container) } })
@@ -204,6 +205,17 @@ fun ProfileRoute() {
         }
 
         Spacer(Modifier.height(20.dp))
+        HorizontalDivider(color = RiotColors.Divider, thickness = 6.dp)
+
+        // Seguint (abans, una pestanya de la barra inferior): competicions, equips i partits seguits.
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+            NavigationRow(
+                icon = Icons.Filled.Star,
+                title = stringResource(R.string.tab_following),
+                subtitle = stringResource(R.string.profile_following_desc),
+                onClick = onOpenFollowing,
+            )
+        }
         HorizontalDivider(color = RiotColors.Divider, thickness = 6.dp)
 
         Column(Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {

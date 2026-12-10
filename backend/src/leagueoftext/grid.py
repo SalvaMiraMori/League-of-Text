@@ -79,7 +79,7 @@ SERIES_FIELDS = """
   startTimeScheduled
   format { nameShortened }
   tournament { id name nameShortened logoUrl parent { id name } }
-  teams { baseInfo { id name nameShortened logoUrl } }
+  teams { baseInfo { id name nameShortened logoUrl colorPrimary colorSecondary } }
 """
 
 ALL_SERIES_QUERY = """
@@ -316,14 +316,17 @@ def series_to_event(series: dict, state: str, leagues: tuple[str, ...] | None = 
     teams = []
     for participant in series.get("teams") or []:
         info = participant.get("baseInfo") or {}
-        teams.append(
-            {
-                "id": str(info.get("id", "")),
-                "code": info.get("nameShortened") or info.get("name") or "TBD",
-                "name": info.get("name") or "TBD",
-                "image": info.get("logoUrl") or "",
-            }
-        )
+        team = {
+            "id": str(info.get("id", "")),
+            "code": info.get("nameShortened") or info.get("name") or "TBD",
+            "name": info.get("name") or "TBD",
+            "image": info.get("logoUrl") or "",
+        }
+        # Colors de l'equip (pàgina de l'equip, punt 12): només si GRID els dona.
+        for key, field in (("color", "colorPrimary"), ("colorSecondary", "colorSecondary")):
+            if info.get(field):
+                team[key] = info[field]
+        teams.append(team)
     start_time = format_timestamp(parse_timestamp(series["startTimeScheduled"]))
     block_name = tournament.get("nameShortened") or ""
     tournament_name = tournament.get("name") or ((tournament.get("parent") or {}).get("name") or "")

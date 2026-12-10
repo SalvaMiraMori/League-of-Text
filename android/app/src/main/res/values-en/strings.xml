@@ -247,7 +247,7 @@
     <string name="competition_tab_teams">Teams</string>
     <string name="teams_empty_title">No teams yet</string>
     <string name="teams_empty_message">Teams will appear once it\'s known who plays the competition.</string>
-    <string name="teams_table_hint">Per-game averages over the whole competition. Tap a column to sort (again to reverse) and a team to see its players.</string>
+    <string name="teams_table_hint">Per-game averages over the whole competition. Tap a column to sort (again to reverse) and a team to open its page.</string>
     <string name="teams_table_hint_no_stats">Tap a team to open its page.</string>
     <string name="column_record">W-L</string>
     <string name="column_win_rate">Win %</string>
@@ -266,4 +266,40 @@
     <string name="following_teams">Teams</string>
     <string name="following_matches">Matches</string>
     <string name="following_team_no_data">Not in any competition yet</string>
+    <!-- Teams (roadmap item 12) -->
+    <string name="tab_teams">Teams</string>
+    <string name="teams_region_all">All</string>
+    <string name="region_other">Other regions</string>
+    <string name="teams_list_empty_title">No teams yet</string>
+    <string name="teams_list_empty_message">Teams will show up here once they have a scheduled or played match.</string>
+    <string name="error_title_teams">Couldn\'t load the teams</string>
+    <string name="team_next_match_short">Next</string>
+    <string name="team_profile_not_found_message">Its data hasn\'t been calculated yet.</string>
+    <string name="team_tab_matches">Matches</string>
+    <string name="team_tab_roster">Roster</string>
+    <string name="team_no_matches_title">No matches</string>
+    <string name="team_no_matches_message">This team has no played or scheduled matches yet.</string>
+    <string name="team_section_roster">Roster</string>
+    <string name="team_roster_empty">The roster will show up once the team has played a game.</string>
+    <string name="team_roster_starter">Starter</string>
+    <string name="team_roster_sub">Sub</string>
+    <string name="team_section_details">Details</string>
+    <string name="team_detail_name">Name</string>
+    <string name="team_detail_code">Short name</string>
+    <string name="team_detail_region">Region</string>
+    <string name="team_detail_colors">Colors</string>
+    <string name="team_detail_record">Overall record</string>
+    <string name="team_detail_next_match">Next match</string>
+    <string name="team_detail_last_match">Last match</string>
+    <string name="team_section_competitions">Competitions</string>
+    <string name="team_competitions_hint">Tap a competition to see the team\'s and its players\' stats.</string>
+    <string name="team_open_page">Team page: roster and all matches</string>
+    <plurals name="team_roster_games">
+        <item quantity="one">%1$d game</item>
+        <item quantity="other">%1$d games</item>
+    </plurals>
+    <string name="profile_following_desc">Competitions, teams and matches you follow</string>
+    <string name="team_player_stats_empty">There are no player stats for this competition yet.</string>
+    <string name="team_competition_label">Competition</string>
+    <string name="team_no_matches_in_competition">The team has no matches in this competition.</string>
 </resources>

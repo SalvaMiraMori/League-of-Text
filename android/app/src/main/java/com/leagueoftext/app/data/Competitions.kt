@@ -442,24 +442,37 @@ internal object CompetitionParsers {
 }
 
 /**
- * Un equip seguit a la pestanya «Seguint»: l'equip i la competició on s'obre la seva pàgina. [team] i
- * [competition] són `null` si l'equip no surt a cap competició (encara no se'n tenen dades).
+ * Un equip seguit a la pestanya «Seguint»: l'equip i la competició que més interessa (es mostra al
+ * costat del nom). [team] és `null` si encara no se'n tenen dades (ni pàgina d'equip ni cap
+ * competició); [profile], la seva pàgina (`Teams/{id}`) si el backend ja l'ha calculada.
  */
-data class FollowedTeam(val teamId: String, val team: Team?, val competition: Competition?)
+data class FollowedTeam(
+    val teamId: String,
+    val team: Team?,
+    val competition: Competition?,
+    val profile: TeamProfile? = null,
+)
 
 /**
  * Equips seguits, per ordre alfabètic, cadascun amb la competició que més interessa: la que té un
- * partit en directe, si no una en curs, si no la més recent. Els que no surten a cap competició van al
- * final.
+ * partit en directe, si no una en curs, si no la més recent. Les dades de l'equip surten de la
+ * competició o, si no n'hi ha, de la seva pàgina ([profiles]). Els que no se'n sap res van al final.
  */
-fun followedTeams(teamIds: Set<String>, competitions: List<Competition>): List<FollowedTeam> {
+fun followedTeams(
+    teamIds: Set<String>,
+    competitions: List<Competition>,
+    profiles: List<TeamProfile> = emptyList(),
+): List<FollowedTeam> {
     val preference = compareByDescending<Competition> { it.live }
         .thenByDescending { it.isActive }
         .thenByDescending { it.endTime ?: it.startTime }
     val ordered = competitions.sortedWith(preference)
+    // També pels àlies: un equip seguit amb un id antic troba la seva pàgina.
+    val byId = profiles.flatMap { profile -> profile.ids.map { it to profile } }.toMap()
     return teamIds.map { id ->
         val competition = ordered.firstOrNull { c -> c.teams.any { it.id == id } }
-        FollowedTeam(id, competition?.teams?.firstOrNull { it.id == id }, competition)
+        val profile = byId[id]
+        FollowedTeam(id, competition?.teams?.firstOrNull { it.id == id } ?: profile?.team, competition, profile)
     }.sortedWith(compareBy<FollowedTeam> { it.team == null }.thenBy { it.team?.code?.lowercase() ?: it.teamId })
 }
 

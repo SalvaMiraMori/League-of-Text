@@ -49,6 +49,7 @@ import com.leagueoftext.app.data.MatchState
 import com.leagueoftext.app.data.followedTeams
 import com.leagueoftext.app.data.isFollowedMatch
 import com.leagueoftext.app.ui.competitions.CompetitionRow
+import com.leagueoftext.app.ui.competitions.FollowTopBar
 import com.leagueoftext.app.ui.components.EmptyState
 import com.leagueoftext.app.ui.components.LoadingState
 import com.leagueoftext.app.ui.components.ManualRefresh
@@ -93,17 +94,18 @@ class FollowingViewModel(private val container: AppContainer) : ViewModel() {
         Prefs(subs, hide, shown, refreshing)
     }
 
-    /** Competicions i equips seguits, a partir de la llista de competicions. */
+    /** Competicions i equips seguits, a partir de la llista de competicions i de les pàgines d'equip. */
     private val follows = combine(
         container.competitions.all,
+        container.teams.all,
         container.subscriptions.competitions,
         container.subscriptions.teams,
-    ) { feed, competitionIds, teamIds ->
+    ) { feed, profiles, competitionIds, teamIds ->
         Follows(
             loading = feed.loading,
             competitions = feed.data.filter { it.id in competitionIds }
                 .sortedWith(compareByDescending<Competition> { it.live }.thenByDescending { it.isActive }.thenByDescending { it.startTime }),
-            teams = followedTeams(teamIds, feed.data),
+            teams = followedTeams(teamIds, feed.data, profiles.data),
             competitionIds = competitionIds,
             teamIds = teamIds,
         )
@@ -130,6 +132,7 @@ class FollowingViewModel(private val container: AppContainer) : ViewModel() {
     fun refresh() = manualRefresh.launch {
         matches.refreshLists()
         container.competitions.refreshAll()
+        container.teams.refreshAll()
     }
 
     fun revealScore(matchId: String) = revealed.update { it + matchId }
@@ -153,55 +156,70 @@ class FollowingViewModel(private val container: AppContainer) : ViewModel() {
 fun FollowingRoute(
     onOpenMatch: (String) -> Unit,
     onOpenCompetition: (String) -> Unit,
-    onOpenTeam: (competitionId: String, teamId: String) -> Unit,
+    onOpenTeam: (teamId: String) -> Unit,
+    /** Des del Perfil: barra amb el botó enrere en lloc del títol gran de pestanya. */
+    onBack: (() -> Unit)? = null,
 ) {
     val container = LocalContext.current.appContainer
     val viewModel: FollowingViewModel = viewModel(factory = viewModelFactory { initializer { FollowingViewModel(container) } })
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    RefreshableContent(refreshing = state.refreshing, onRefresh = viewModel::refresh) {
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
-            item(key = "header") { ScreenHeader(stringResource(R.string.tab_following)) }
-            when {
-                state.isEmpty && state.loading -> item(key = "loading") { LoadingState() }
-                state.isEmpty -> item(key = "empty") {
-                    EmptyState(
-                        Icons.Outlined.NotificationsNone,
-                        stringResource(R.string.empty_following_title),
-                        stringResource(R.string.empty_following_message),
-                    )
-                }
-                else -> {
-                    // 1. Competicions.
-                    if (state.competitions.isNotEmpty()) {
-                        item(key = "group-competitions") { GroupHeader(stringResource(R.string.following_competitions)) }
-                        items(state.competitions, key = { "following-competition-${it.id}" }) { competition ->
-                            CompetitionRow(
-                                competition = competition,
-                                followed = true,
-                                onClick = { onOpenCompetition(competition.id) },
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp),
-                            )
-                        }
+    Column(Modifier.fillMaxSize()) {
+        if (onBack != null) {
+            FollowTopBar(
+                title = stringResource(R.string.tab_following),
+                followed = false,
+                followLabel = "",
+                unfollowLabel = "",
+                onBack = onBack,
+                onToggleFollow = null,
+            )
+        }
+        RefreshableContent(refreshing = state.refreshing, onRefresh = viewModel::refresh) {
+            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+                if (onBack == null) item(key = "header") { ScreenHeader(stringResource(R.string.tab_following)) }
+                when {
+                    state.isEmpty && state.loading -> item(key = "loading") { LoadingState() }
+                    state.isEmpty -> item(key = "empty") {
+                        EmptyState(
+                            Icons.Outlined.NotificationsNone,
+                            stringResource(R.string.empty_following_title),
+                            stringResource(R.string.empty_following_message),
+                        )
                     }
-                    // 2. Equips.
-                    if (state.teams.isNotEmpty()) {
-                        item(key = "group-teams") { GroupHeader(stringResource(R.string.following_teams)) }
-                        items(state.teams, key = { "following-team-${it.teamId}" }) { team ->
-                            FollowedTeamRow(
-                                team = team,
-                                onClick = team.competition?.let { competition -> { onOpenTeam(competition.id, team.teamId) } },
-                                onUnfollow = { viewModel.toggleTeam(team.teamId) },
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp),
-                            )
+                    else -> {
+                        // 1. Competicions.
+                        if (state.competitions.isNotEmpty()) {
+                            item(key = "group-competitions") { GroupHeader(stringResource(R.string.following_competitions)) }
+                            items(state.competitions, key = { "following-competition-${it.id}" }) { competition ->
+                                CompetitionRow(
+                                    competition = competition,
+                                    followed = true,
+                                    onClick = { onOpenCompetition(competition.id) },
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp),
+                                )
+                            }
                         }
-                    }
-                    // 3. Partits.
-                    if (state.hasMatches) {
-                        item(key = "group-matches") { GroupHeader(stringResource(R.string.following_matches)) }
-                        section(R.string.tab_live, state.live, state, viewModel, onOpenMatch)
-                        section(R.string.tab_upcoming, state.upcoming, state, viewModel, onOpenMatch)
-                        section(R.string.tab_results, state.finished, state, viewModel, onOpenMatch)
+                        // 2. Equips.
+                        if (state.teams.isNotEmpty()) {
+                            item(key = "group-teams") { GroupHeader(stringResource(R.string.following_teams)) }
+                            items(state.teams, key = { "following-team-${it.teamId}" }) { team ->
+                                FollowedTeamRow(
+                                    team = team,
+                                    // La pàgina de l'equip (pestanya Equips) s'obre sempre: com a mínim mostra els seus partits.
+                                    onClick = { onOpenTeam(team.teamId) },
+                                    onUnfollow = { viewModel.toggleTeam(team.teamId) },
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                        // 3. Partits.
+                        if (state.hasMatches) {
+                            item(key = "group-matches") { GroupHeader(stringResource(R.string.following_matches)) }
+                            section(R.string.tab_live, state.live, state, viewModel, onOpenMatch)
+                            section(R.string.tab_upcoming, state.upcoming, state, viewModel, onOpenMatch)
+                            section(R.string.tab_results, state.finished, state, viewModel, onOpenMatch)
+                        }
                     }
                 }
             }
@@ -222,8 +240,8 @@ private fun GroupHeader(text: String) {
 }
 
 /**
- * Un equip seguit: logotip, codi, nom i la competició on s'obre la seva pàgina, i la campaneta per
- * deixar-lo de seguir. Si encara no surt a cap competició, no s'obre res.
+ * Un equip seguit: logotip, codi, nom i la competició que més interessa, i la campaneta per deixar-lo
+ * de seguir. En tocar-lo s'obre la seva pàgina (pestanya Equips).
  */
 @Composable
 private fun FollowedTeamRow(team: FollowedTeam, onClick: (() -> Unit)?, onUnfollow: () -> Unit, modifier: Modifier = Modifier) {

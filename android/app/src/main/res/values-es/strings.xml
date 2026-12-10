@@ -247,7 +247,7 @@
     <string name="competition_tab_teams">Equipos</string>
     <string name="teams_empty_title">Todavía no hay equipos</string>
     <string name="teams_empty_message">Los equipos aparecerán cuando se sepa quién juega la competición.</string>
-    <string name="teams_table_hint">Medias por partida de toda la competición. Toca una columna para ordenar (otra vez, al revés) y un equipo para ver sus jugadores.</string>
+    <string name="teams_table_hint">Medias por partida de toda la competición. Toca una columna para ordenar (otra vez, al revés) y un equipo para ver su página.</string>
     <string name="teams_table_hint_no_stats">Toca un equipo para ver su página.</string>
     <string name="column_record">V-D</string>
     <string name="column_win_rate">% vict.</string>
@@ -266,4 +266,40 @@
     <string name="following_teams">Equipos</string>
     <string name="following_matches">Partidos</string>
     <string name="following_team_no_data">Todavía no aparece en ninguna competición</string>
+    <!-- Equipos (punto 12 de la hoja de ruta) -->
+    <string name="tab_teams">Equipos</string>
+    <string name="teams_region_all">Todas</string>
+    <string name="region_other">Otras regiones</string>
+    <string name="teams_list_empty_title">Todavía no hay equipos</string>
+    <string name="teams_list_empty_message">Los equipos aparecerán cuando tengan algún partido programado o jugado.</string>
+    <string name="error_title_teams">No se han podido cargar los equipos</string>
+    <string name="team_next_match_short">Próximo</string>
+    <string name="team_profile_not_found_message">Todavía no se han calculado sus datos.</string>
+    <string name="team_tab_matches">Partidos</string>
+    <string name="team_tab_roster">Plantilla</string>
+    <string name="team_no_matches_title">Sin partidos</string>
+    <string name="team_no_matches_message">Este equipo todavía no tiene ningún partido jugado ni programado.</string>
+    <string name="team_section_roster">Plantilla</string>
+    <string name="team_roster_empty">La plantilla aparecerá cuando el equipo haya jugado alguna partida.</string>
+    <string name="team_roster_starter">Titular</string>
+    <string name="team_roster_sub">Suplente</string>
+    <string name="team_section_details">Detalles</string>
+    <string name="team_detail_name">Nombre</string>
+    <string name="team_detail_code">Abreviatura</string>
+    <string name="team_detail_region">Región</string>
+    <string name="team_detail_colors">Colores</string>
+    <string name="team_detail_record">Balance total</string>
+    <string name="team_detail_next_match">Próximo partido</string>
+    <string name="team_detail_last_match">Último partido</string>
+    <string name="team_section_competitions">Competiciones</string>
+    <string name="team_competitions_hint">Toca una competición para ver las estadísticas del equipo y de sus jugadores.</string>
+    <string name="team_open_page">Página del equipo: plantilla y todos los partidos</string>
+    <plurals name="team_roster_games">
+        <item quantity="one">%1$d partida</item>
+        <item quantity="other">%1$d partidas</item>
+    </plurals>
+    <string name="profile_following_desc">Competiciones, equipos y partidos que sigues</string>
+    <string name="team_player_stats_empty">Todavía no hay estadísticas de los jugadores en esta competición.</string>
+    <string name="team_competition_label">Competición</string>
+    <string name="team_no_matches_in_competition">El equipo no tiene ningún partido en esta competición.</string>
 </resources>

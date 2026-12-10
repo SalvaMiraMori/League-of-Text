@@ -104,6 +104,18 @@ def test_series_to_event_has_lolesports_shape():
     assert doc["bestOf"] == 5 and doc["league"]["slug"] == "worlds"
 
 
+def test_series_to_event_keeps_team_colors():
+    raw = series()
+    raw["teams"][0]["baseInfo"].update(colorPrimary="#b69419", colorSecondary="#3151b7")
+    event = grid.series_to_event(raw, "unstarted", ("Worlds",))
+    gen, blg = event["match"]["teams"]
+    assert gen["color"] == "#b69419" and gen["colorSecondary"] == "#3151b7"
+    assert "color" not in blg  # GRID no els ha donat
+    doc = store.match_document_from_event(event)
+    assert doc["teams"][0]["color"] == "#b69419" and "color" not in doc["teams"][1]
+    assert "colorPrimary colorSecondary" in grid.SERIES_FIELDS
+
+
 def test_league_slug_matches_app():
     assert grid.league_slug("First Stand") == "first_stand"
     assert grid.league_slug("Worlds") == "worlds"

@@ -17,6 +17,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Pàgines d'equip (pestanya Equips): lectura pública, les calcula el backend.
+    match /Teams/{teamId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     // Llista opcional amb un límit de mida (subscripcions de l'usuari).
     function validList(data, key, max) {
       return !(key in data) || (data[key] is list && data[key].size() <= max);

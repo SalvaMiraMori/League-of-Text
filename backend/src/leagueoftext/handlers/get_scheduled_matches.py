@@ -11,6 +11,8 @@ Abans, busca les **properes competicions** de les lligues seguides (tornejos de 
 s'han acabat i comencen en els pròxims ``COMPETITION_HORIZON_DAYS`` dies, per defecte 180) i les
 desa a ``Competitions/{id}``, encara que no tinguin cap partit: així l'app les mostra com a
 «pròximes» des que GRID les anuncia. Vegeu :func:`grid.upcoming_competitions`.
+
+Al final, actualitza les pàgines (``Teams/{id}``) dels equips dels partits nous o canviats.
 """
 from __future__ import annotations
 
@@ -60,6 +62,7 @@ def lambda_handler(event, context):
     watch_before = timedelta(minutes=config.watch_before_minutes())
     scheduled, updated, skipped = 0, 0, 0
     changed_competitions: set[str] = set()
+    changed_teams: set[str] = set()
     competitions_found = sync_upcoming_competitions(changed_competitions)
 
     for api_event in datasource.api().iter_schedule_events("newer"):
@@ -88,6 +91,7 @@ def lambda_handler(event, context):
         store.upsert_scheduled_match(api_event)
         if new_doc.get("competitionId"):
             changed_competitions.add(new_doc["competitionId"])
+        changed_teams.update(new_doc.get("teamIds") or [])
         payload = {"matchId": match_id, "startTime": api_event["startTime"]}
         watch_at = start - watch_before
         if is_soon(watch_at):
@@ -108,6 +112,13 @@ def lambda_handler(event, context):
             store.refresh_competition(competition_id)
         except Exception:  # noqa: BLE001
             log.exception("No s'ha pogut actualitzar la competició %s", competition_id)
+    # Pàgines dels equips dels partits nous o canviats (pestanya Equips: regió i pròxim partit).
+    teams_updated = 0
+    if changed_teams:
+        try:
+            teams_updated = store.refresh_teams(changed_teams)
+        except Exception:  # noqa: BLE001
+            log.exception("No s'han pogut actualitzar els equips")
     log.info("Partits nous: %d, actualitzats: %d, sense canvis: %d", scheduled, updated, skipped)
     return {
         "scheduled": scheduled,
@@ -115,4 +126,5 @@ def lambda_handler(event, context):
         "skipped": skipped,
         "competitionsCreated": competitions_found[store.COMPETITION_CREATED],
         "competitionsUpdated": competitions_found[store.COMPETITION_UPDATED] + competitions_found[store.COMPETITION_NEEDS_REFRESH],
+        "teamsUpdated": teams_updated,
     }

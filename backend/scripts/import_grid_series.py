@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT / "backend" / "src"))
 
 import requests  # noqa: E402
 
-from leagueoftext import backfill, grid  # noqa: E402
+from leagueoftext import backfill, competitions, grid  # noqa: E402
 
 SERIES_STATE_PAUSE_S = 0.4  # Open Access: 180 peticions/minut a Series State
 #: Temps màxim per llegir la resposta de GRID. El backend en directe espera 20 s, però l'estat
@@ -195,6 +195,10 @@ def main(argv: list[str] | None = None) -> int:
         store.refresh_competition(competition_id)
     if competition_ids:
         print(f"Competicions actualitzades: {', '.join(competition_ids)}")
+    # Pàgines dels equips (pestanya Equips): plantilla, balanç i regió.
+    team_ids = sorted({t for item in imported for t in competitions.team_ids(item.event.get("match") or {})})
+    if team_ids:
+        print(f"Equips actualitzats: {store.refresh_teams(team_ids)}")
     if args.delete_duplicates:
         for old_id, _ in duplicates:
             store.delete_match(old_id)

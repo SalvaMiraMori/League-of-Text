@@ -251,7 +251,7 @@
     <string name="competition_tab_teams">Equips</string>
     <string name="teams_empty_title">Encara no hi ha equips</string>
     <string name="teams_empty_message">Els equips apareixeran quan se sàpiga qui juga la competició.</string>
-    <string name="teams_table_hint">Mitjanes per partida de tota la competició. Toca una columna per ordenar (un altre cop, al revés) i un equip per veure els seus jugadors.</string>
+    <string name="teams_table_hint">Mitjanes per partida de tota la competició. Toca una columna per ordenar (un altre cop, al revés) i un equip per veure la seva pàgina.</string>
     <string name="teams_table_hint_no_stats">Toca un equip per veure la seva pàgina.</string>
     <string name="column_record">V-D</string>
     <string name="column_win_rate">% vict.</string>
@@ -270,4 +270,40 @@
     <string name="following_teams">Equips</string>
     <string name="following_matches">Partits</string>
     <string name="following_team_no_data">Encara no surt a cap competició</string>
+    <!-- Equips (punt 12 del full de ruta) -->
+    <string name="tab_teams">Equips</string>
+    <string name="teams_region_all">Totes</string>
+    <string name="region_other">Altres regions</string>
+    <string name="teams_list_empty_title">Encara no hi ha equips</string>
+    <string name="teams_list_empty_message">Els equips apareixeran quan tinguin algun partit programat o jugat.</string>
+    <string name="error_title_teams">No s\'han pogut carregar els equips</string>
+    <string name="team_next_match_short">Pròxim</string>
+    <string name="team_profile_not_found_message">Encara no se n\'han calculat les dades.</string>
+    <string name="team_tab_matches">Partits</string>
+    <string name="team_tab_roster">Plantilla</string>
+    <string name="team_no_matches_title">Sense partits</string>
+    <string name="team_no_matches_message">Aquest equip encara no té cap partit jugat ni programat.</string>
+    <string name="team_section_roster">Plantilla</string>
+    <string name="team_roster_empty">La plantilla apareixerà quan l\'equip hagi jugat alguna partida.</string>
+    <string name="team_roster_starter">Titular</string>
+    <string name="team_roster_sub">Suplent</string>
+    <string name="team_section_details">Detalls</string>
+    <string name="team_detail_name">Nom</string>
+    <string name="team_detail_code">Abreviatura</string>
+    <string name="team_detail_region">Regió</string>
+    <string name="team_detail_colors">Colors</string>
+    <string name="team_detail_record">Balanç total</string>
+    <string name="team_detail_next_match">Pròxim partit</string>
+    <string name="team_detail_last_match">Últim partit</string>
+    <string name="team_section_competitions">Competicions</string>
+    <string name="team_competitions_hint">Toca una competició per veure les estadístiques de l\'equip i dels seus jugadors.</string>
+    <string name="team_open_page">Pàgina de l\'equip: plantilla i tots els partits</string>
+    <plurals name="team_roster_games">
+        <item quantity="one">%1$d partida</item>
+        <item quantity="other">%1$d partides</item>
+    </plurals>
+    <string name="profile_following_desc">Competicions, equips i partits que segueixes</string>
+    <string name="team_player_stats_empty">Encara no hi ha estadístiques dels jugadors en aquesta competició.</string>
+    <string name="team_competition_label">Competició</string>
+    <string name="team_no_matches_in_competition">L\'equip no té cap partit en aquesta competició.</string>
 </resources>

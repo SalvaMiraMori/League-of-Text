@@ -14,6 +14,7 @@ import com.leagueoftext.app.data.MatchSource
 import com.leagueoftext.app.data.MockMatchRepository
 import com.leagueoftext.app.data.SettingsRepository
 import com.leagueoftext.app.data.SubscriptionRepository
+import com.leagueoftext.app.data.TeamRepository
 import com.leagueoftext.app.notifications.LiveNotifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +68,8 @@ class AppContainer(context: Context) {
     }
     /** Competicions (sempre de Firestore, també amb les dades mock). */
     val competitions: CompetitionRepository by lazy { CompetitionRepository(firestore, appScope) }
+    /** Equips: pestanya Equips i pàgines d'equip (sempre de Firestore). */
+    val teams: TeamRepository by lazy { TeamRepository(firestore, appScope) }
     val auth: AuthRepository by lazy { AuthRepository(firebaseAuth) }
     val subscriptions: SubscriptionRepository by lazy {
         SubscriptionRepository(prefs, firestore, firebaseAuth, appScope)
