@@ -64,6 +64,15 @@ def _esports_get(path: str, **params) -> dict:
     return response.json()
 
 
+# --------------------------------------------------------------------------- lligues
+
+
+def get_leagues() -> list[dict]:
+    """Totes les lligues de LoL Esports: ``[{"id", "slug", "name", "region", "image", ...}]``.
+    Es fa servir per als logotips (vegeu :mod:`league_logos`)."""
+    return _esports_get("getLeagues")["data"]["leagues"]
+
+
 # --------------------------------------------------------------------------- calendari
 
 
@@ -92,6 +101,11 @@ def upcoming_competitions(now: datetime | None = None, leagues: tuple[str, ...] 
     Existeix perquè :mod:`grid` i aquest mòdul tinguin les mateixes funcions (vegeu ``datasource.py``).
     """
     return []
+
+
+def get_teams(team_ids) -> dict[str, dict]:
+    """Amb l'API de LoL Esports les dades dels equips només surten dels partits: no n'hi ha cap més."""
+    return {}
 
 
 def get_live_events() -> list[dict]:

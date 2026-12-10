@@ -39,8 +39,18 @@ internal object FirestoreParsers {
             winnerId = doc.getString("winnerId"),
             competitionId = doc.getString("competitionId").orEmpty(),
             phaseId = ((doc.get("phase") as? Map<*, *>)?.get("id") as? String).orEmpty(),
+            headToHead = (doc.get("headToHead") as? Map<*, *>)?.let(::headToHead),
         )
     }
+
+    /** `headToHead{matches, wins{teamId: n}}` dels partits pròxims. */
+    internal fun headToHead(map: Map<*, *>): HeadToHead = HeadToHead(
+        matches = (map["matches"] as? Number)?.toInt() ?: 0,
+        wins = (map["wins"] as? Map<*, *>)?.entries
+            ?.mapNotNull { (key, value) -> (key as? String)?.let { it to ((value as? Number)?.toInt() ?: 0) } }
+            ?.toMap()
+            .orEmpty(),
+    )
 
     private fun team(map: Map<*, *>): Team {
         val name = map.string("name")

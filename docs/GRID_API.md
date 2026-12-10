@@ -162,6 +162,7 @@ Variables:
 - **Paginació:** com a màxim 50 resultats per pàgina. Si `hasNextPage` és `true`, torna a fer la consulta amb `after` = `endCursor`.
 - **Filtre per ids:** un cop coneguts els ids del pas 2, és més precís filtrar per `tournament: { id: { in: ["<id>"] }, includeChildren: { equals: true } }` que pel nom.
 - **Logotips i colors:** `logoUrl`, `colorPrimary` i `colorSecondary` dels equips poden substituir els logotips que ara es desen a Firestore.
+- **Logotips de les lligues:** el backend demana també el `logoUrl` del torneig i del seu pare (`parent { id name logoUrl }`). Si tots dos són buits, fa servir el logotip de `getLeagues` de l'API de LoL Esports (`league_logos.py`).
 - `productServiceLevels` indica si GRID té dades completes (`FULL`), parcials (`LIMITED`) o cap (`NONE`) de cada sèrie.
 - No hi ha cap consulta que retorni «les sèries en directe ara». GRID recomana consultar Central Data cada 15–30 minuts buscant les sèries programades entre 4 hores abans i 1 hora després d'ara.
 
@@ -472,6 +473,29 @@ Per provar-ho en local sense la Lambda: `python scripts/upcoming_competitions.py
 
 > **Pendent de comprovar** amb dades reals quan GRID publiqui les lligues de 2027: el format de `startDate` / `endDate` (s'accepten el dia sol o una data ISO completa) i que els noms dels tornejos de la LCK, la LEC… segueixin el patró de Worlds.
 
+## Dades dels equips
+
+Les pàgines d'equip (`Teams/{id}`) agafen el codi, el nom, el logotip i els colors del partit més recent de l'equip. Si GRID els canvia (un canvi de nom o de logotip a mitja temporada), sense res més no arribarien a la pàgina fins al pròxim partit. Per això `GetScheduledMatches` els demana a GRID cada 6 hores:
+
+1. **Quins equips:** els ids de tots els documents de `Teams` (els àlies de l'API de LoL Esports no es demanen). Una sola lectura de Firestore, que només porta el camp `grid` (`store.stored_grid_teams()`).
+2. **Consulta:** Central Data no té cap consulta de diversos equips per id, així que se'n demanen 25 per petició, cada un amb un àlies (`grid.get_teams()`):
+
+   ```graphql
+   query Teams {
+     t0: team(id: "47558") { id name nameShortened logoUrl colorPrimary colorSecondary }
+     t1: team(id: "356") { id name nameShortened logoUrl colorPrimary colorSecondary }
+   }
+   ```
+
+   Amb uns 30 equips són 2 peticions. Si GRID no coneix algun id, es fan servir les dades dels altres (`graphql_partial()`); si falla una petició sencera, només se'n perden els seus equips.
+3. **Què canvia:** es compara amb el camp `grid` desat i només es recalculen les pàgines dels equips que han canviat (`teams.grid_team_changed()`). Les dades de GRID tenen prioritat sobre les dels partits (`teams.apply_grid_team()`) i es desen a `grid`, perquè no es perdin quan la pàgina es recalcula en començar o acabar un partit.
+
+Els partits no es tornen a escriure: els pròxims ja s'actualitzen sols des del calendari, i els acabats conserven el nom i el logotip que tenia l'equip quan es van jugar.
+
+Per provar-ho en local: `python scripts/update_teams.py --grid` (simulació) i `--grid --apply`.
+
+> **Pendent de comprovar** amb l'API real: que `team(id:)` existeix a Central Data amb aquests camps (els mateixos que `baseInfo` de les sèries) i com respon GRID a un id que no coneix (`null` o un error per a aquell camp; tots dos casos estan coberts).
+
 ## Primeres proves
 
 Des de `backend/`, amb la clau al `.env`:
@@ -521,6 +545,7 @@ Implementada a `backend/src/leagueoftext/grid.py` (versió 2.2). La font de dade
 |---|---|---|
 | `GetScheduledMatches` | `iter_schedule_events()` | `allSeries` (des de fa 1 dia fins a l'horitzó), cada 6 h |
 | `GetScheduledMatches` | `upcoming_competitions()` | `tournaments` (una consulta per lliga de `LEAGUES`), cada 6 h: vegeu [Properes competicions](#properes-competicions) |
+| `GetScheduledMatches` | `get_teams(ids)` | `team(id:)` de cada equip amb pàgina, 25 per petició, cada 6 h: vegeu [Dades dels equips](#dades-dels-equips) |
 | `MatchIsLive` | `get_live_event(id)` | `seriesState`: `started` i no `finished`; després `series(id)` per als equips |
 | `GameIsLive` | `get_game_window(id)` | `seriesState`: el joc amb aquest `sequenceNumber` ha començat |
 | `UpdateGameState` | `get_game_window(id, previous_frame=…)` | `seriesState` 5 vegades per execució, cada 12 s (cap lectura passats 50 s) |

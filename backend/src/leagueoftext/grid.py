@@ -1,6 +1,7 @@
 """Client de l'API oficial de GRID (Riot Games Open Access).
 
-* Central Data (``/central-data/graphql``): calendari, equips i tornejos (properes competicions).
+* Central Data (``/central-data/graphql``): calendari, equips (nom, logotip i colors) i tornejos
+  (properes competicions).
 * Series State (``/live-data-feed/series-state/graphql``): estat d'una sèrie, en directe o final.
 
 Totes dues són GraphQL i necessiten la capçalera ``x-api-key`` (variable ``GRID_API_KEY``).
@@ -30,7 +31,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from . import champions, competitions, config
+from . import champions, competitions, config, league_logos
 from .positions import is_quest_reward, role_from_items
 from .lolesports import format_timestamp, format_window_time, next_window_start, parse_timestamp  # noqa: F401
 
@@ -78,8 +79,8 @@ SERIES_FIELDS = """
   id
   startTimeScheduled
   format { nameShortened }
-  tournament { id name nameShortened logoUrl parent { id name } }
-  teams { baseInfo { id name nameShortened logoUrl } }
+  tournament { id name nameShortened logoUrl parent { id name logoUrl } }
+  teams { baseInfo { id name nameShortened logoUrl colorPrimary colorSecondary } }
 """
 
 ALL_SERIES_QUERY = """
@@ -124,6 +125,11 @@ query Tournaments($name: String!, $after: String) {
   }
 }
 """ % PAGE_SIZE
+
+TEAM_FIELDS = "id name nameShortened logoUrl colorPrimary colorSecondary"
+
+#: Equips per petició a :func:`get_teams` (cada un és un camp ``team(id:)`` amb un àlies).
+TEAMS_PER_REQUEST = 25
 
 #: Pàgines de tornejos per lliga com a molt (50 per pàgina). Central Data permet 20 peticions/minut.
 TOURNAMENT_PAGES = 4
@@ -228,7 +234,7 @@ def _get_session() -> requests.Session:
     return _session
 
 
-def graphql(url: str, query: str, variables: dict | None = None) -> dict:
+def _post(url: str, query: str, variables: dict | None = None) -> tuple[int, dict]:
     response = _get_session().post(
         url,
         json={"query": query, "variables": variables or {}},
@@ -238,18 +244,38 @@ def graphql(url: str, query: str, variables: dict | None = None) -> dict:
     if response.status_code == 429:
         raise GridError("GRID: límit de peticions superat (HTTP 429)")
     try:
-        body = response.json()
+        return response.status_code, response.json()
     except ValueError:
         raise GridError(f"GRID: HTTP {response.status_code} sense JSON")
-    errors = body.get("errors")
-    if errors:
-        detail = "; ".join(
-            f"{(e.get('extensions') or {}).get('errorType', 'ERROR')}: {e.get('message')}" for e in errors
-        )
-        raise GridError(f"GRID: {detail}")
-    if response.status_code != 200:
-        raise GridError(f"GRID: HTTP {response.status_code}")
+
+
+def _errors(body: dict) -> str:
+    return "; ".join(
+        f"{(e.get('extensions') or {}).get('errorType', 'ERROR')}: {e.get('message')}" for e in body.get("errors") or []
+    )
+
+
+def graphql(url: str, query: str, variables: dict | None = None) -> dict:
+    status, body = _post(url, query, variables)
+    if body.get("errors"):
+        raise GridError(f"GRID: {_errors(body)}")
+    if status != 200:
+        raise GridError(f"GRID: HTTP {status}")
     return body.get("data") or {}
+
+
+def graphql_partial(url: str, query: str, variables: dict | None = None) -> dict:
+    """Com :func:`graphql`, però si només fallen alguns camps (p. ex. un equip que GRID no coneix)
+    retorna la resta: els que han fallat surten a ``None``. Només falla si no hi ha cap dada."""
+    status, body = _post(url, query, variables)
+    data = body.get("data")
+    if body.get("errors"):
+        if not data:
+            raise GridError(f"GRID: {_errors(body)}")
+        log.warning("GRID ha retornat dades parcials: %s", _errors(body))
+    elif status != 200:
+        raise GridError(f"GRID: HTTP {status}")
+    return data or {}
 
 
 @lru_cache(maxsize=1)
@@ -316,14 +342,17 @@ def series_to_event(series: dict, state: str, leagues: tuple[str, ...] | None = 
     teams = []
     for participant in series.get("teams") or []:
         info = participant.get("baseInfo") or {}
-        teams.append(
-            {
-                "id": str(info.get("id", "")),
-                "code": info.get("nameShortened") or info.get("name") or "TBD",
-                "name": info.get("name") or "TBD",
-                "image": info.get("logoUrl") or "",
-            }
-        )
+        team = {
+            "id": str(info.get("id", "")),
+            "code": info.get("nameShortened") or info.get("name") or "TBD",
+            "name": info.get("name") or "TBD",
+            "image": info.get("logoUrl") or "",
+        }
+        # Colors de l'equip (pàgina de l'equip, punt 12): només si GRID els dona.
+        for key, field in (("color", "colorPrimary"), ("colorSecondary", "colorSecondary")):
+            if info.get(field):
+                team[key] = info[field]
+        teams.append(team)
     start_time = format_timestamp(parse_timestamp(series["startTimeScheduled"]))
     block_name = tournament.get("nameShortened") or ""
     tournament_name = tournament.get("name") or ((tournament.get("parent") or {}).get("name") or "")
@@ -336,7 +365,10 @@ def series_to_event(series: dict, state: str, leagues: tuple[str, ...] | None = 
         # Competició (edició del torneig) i fase: vegeu competitions.py.
         "competition": competitions.competition_for(league, start_time, tournament_name),
         "phase": competitions.phase_for(block_name, str(tournament.get("id", ""))),
-        "league": {"id": str(tournament.get("id", "")), "name": league, "slug": league_slug(league), "image": ""},
+        # Logotip: el del torneig (o el del seu pare) a GRID i, si no n'hi ha, el de LoL Esports.
+        "league": {"id": str(tournament.get("id", "")), "name": league, "slug": league_slug(league),
+                   "image": league_logos.logo_for(league, tournament.get("logoUrl") or "",
+                                                  (tournament.get("parent") or {}).get("logoUrl") or "")},
         "match": {
             "id": series_id,
             "strategy": {"type": "bestOf", "count": count},
@@ -371,6 +403,48 @@ def iter_schedule_events(direction: str = "newer", now: datetime | None = None) 
     for series in iter_series(now - timedelta(days=1), end):
         started = parse_timestamp(series["startTimeScheduled"]) <= now
         yield series_to_event(series, "inProgress" if started else "unstarted")
+
+
+# --------------------------------------------------------------------------- equips
+
+
+def team_from_grid(info: dict) -> dict:
+    """Equip de Central Data → els camps que es desen dels equips (com a :func:`series_to_event`)."""
+    team = {
+        "id": str(info.get("id", "")),
+        "code": (info.get("nameShortened") or info.get("name") or "").strip(),
+        "name": (info.get("name") or info.get("nameShortened") or "").strip(),
+        "image": info.get("logoUrl") or "",
+    }
+    for key, field in (("color", "colorPrimary"), ("colorSecondary", "colorSecondary")):
+        if info.get(field):
+            team[key] = info[field]
+    return team
+
+
+def get_teams(team_ids) -> dict[str, dict]:
+    """Dades actuals dels equips a GRID: ``{id: {"id", "code", "name", "image", "color"?, "colorSecondary"?}}``.
+
+    Central Data no té cap consulta de diversos equips per id: es demanen ``TEAMS_PER_REQUEST`` per
+    petició, cada un amb un àlies (``t0: team(id: "47558") {…}``). Els ids que GRID no coneix (p. ex.
+    els de l'API de LoL Esports dels partits antics) no hi surten. Si una petició falla, se'n perden
+    només els seus equips.
+    """
+    ids = sorted({str(t) for t in team_ids if t and str(t).isdigit()})
+    found: dict[str, dict] = {}
+    for start in range(0, len(ids), TEAMS_PER_REQUEST):
+        chunk = ids[start:start + TEAMS_PER_REQUEST]
+        fields = "\n".join(f'  t{i}: team(id: "{team_id}") {{ {TEAM_FIELDS} }}' for i, team_id in enumerate(chunk))
+        try:
+            data = graphql_partial(CENTRAL_DATA_URL, f"query Teams {{\n{fields}\n}}")
+        except GridError as error:
+            log.warning("No s'han pogut llegir %d equips de GRID: %s", len(chunk), error)
+            continue
+        for i, team_id in enumerate(chunk):
+            info = data.get(f"t{i}")
+            if info and (info.get("name") or info.get("nameShortened")):
+                found[team_id] = {**team_from_grid(info), "id": team_id}
+    return found
 
 
 # --------------------------------------------------------------------------- properes competicions
@@ -466,13 +540,15 @@ def upcoming_competitions(now: datetime | None = None, leagues: tuple[str, ...] 
         ]
         phases.sort(key=lambda p: (p["startTime"] or start, p["name"]))
         league = entry["league"]
+        logo = league_logos.logo_for(league, root.get("logoUrl") or "",
+                                     *(t.get("logoUrl") or "" for t in tournaments))
         found.append(
             {
                 "competition": entry["competition"],
-                "league": {"name": league, "slug": league_slug(league), "image": root.get("logoUrl") or ""},
+                "league": {"name": league, "slug": league_slug(league), "image": logo},
                 "tournament": {
                     "id": str(root["id"]),
-                    "logoUrl": root.get("logoUrl") or "",
+                    "logoUrl": logo,
                     "startTime": start,
                     "endTime": end,
                     "phases": phases,

@@ -87,3 +87,11 @@ def no_data_dragon(monkeypatch):
     monkeypatch.setattr(champions, "_get_json", offline)
     monkeypatch.setattr(champions, "_ids", {})
     monkeypatch.setattr(champions, "_latest", [])
+
+
+@pytest.fixture(autouse=True)
+def no_league_logos(monkeypatch):
+    """Els tests no demanen els logotips a LoL Esports: no hi ha logotip de reserva."""
+    from leagueoftext import league_logos
+
+    monkeypatch.setattr(league_logos, "_cache", (float("inf"), {}))

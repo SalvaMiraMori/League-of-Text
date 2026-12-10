@@ -11,13 +11,17 @@ Abans, busca les **properes competicions** de les lligues seguides (tornejos de 
 s'han acabat i comencen en els pròxims ``COMPETITION_HORIZON_DAYS`` dies, per defecte 180) i les
 desa a ``Competitions/{id}``, encara que no tinguin cap partit: així l'app les mostra com a
 «pròximes» des que GRID les anuncia. Vegeu :func:`grid.upcoming_competitions`.
+
+Al final, demana a GRID les dades actuals (codi, nom, logotip i colors) de tots els equips que tenen
+pàgina (``Teams/{id}``) i recalcula les pàgines dels que han canviat, a més de les dels equips dels
+partits nous o canviats. Vegeu :func:`grid.get_teams` i :func:`teams.apply_grid_team`.
 """
 from __future__ import annotations
 
 import logging
 from datetime import timedelta
 
-from .. import config, datasource, lolesports, store
+from .. import config, datasource, lolesports, store, teams
 from ..scheduling import MATCH_IS_LIVE_SCHEDULER, Scheduler, is_soon, rule_name, utcnow
 
 log = logging.getLogger()
@@ -53,6 +57,22 @@ def sync_upcoming_competitions(changed_competitions: set[str]) -> dict[str, int]
     return counts
 
 
+def sync_team_data(changed_teams: set[str]) -> dict[str, dict]:
+    """Dades actuals a GRID dels equips amb pàgina. Retorna les que han canviat respecte de les
+    desades (``Teams/{id}.grid``) i n'afegeix els ids a ``changed_teams`` perquè se'n recalculi la
+    pàgina. Un error aquí no atura la resta de la Lambda."""
+    try:
+        stored = store.stored_grid_teams()
+        current = datasource.api().get_teams(stored) if stored else {}
+    except Exception:  # noqa: BLE001
+        log.exception("No s'han pogut llegir les dades dels equips")
+        return {}
+    changed = {team_id: team for team_id, team in current.items() if teams.grid_team_changed(stored.get(team_id), team)}
+    changed_teams.update(changed)
+    log.info("Equips: %d amb pàgina, %d trobats a GRID, %d amb dades noves", len(stored), len(current), len(changed))
+    return changed
+
+
 def lambda_handler(event, context):
     scheduler = Scheduler.from_context(context)
     leagues = set(config.leagues())
@@ -60,6 +80,7 @@ def lambda_handler(event, context):
     watch_before = timedelta(minutes=config.watch_before_minutes())
     scheduled, updated, skipped = 0, 0, 0
     changed_competitions: set[str] = set()
+    changed_teams: set[str] = set()
     competitions_found = sync_upcoming_competitions(changed_competitions)
 
     for api_event in datasource.api().iter_schedule_events("newer"):
@@ -88,6 +109,7 @@ def lambda_handler(event, context):
         store.upsert_scheduled_match(api_event)
         if new_doc.get("competitionId"):
             changed_competitions.add(new_doc["competitionId"])
+        changed_teams.update(new_doc.get("teamIds") or [])
         payload = {"matchId": match_id, "startTime": api_event["startTime"]}
         watch_at = start - watch_before
         if is_soon(watch_at):
@@ -108,6 +130,15 @@ def lambda_handler(event, context):
             store.refresh_competition(competition_id)
         except Exception:  # noqa: BLE001
             log.exception("No s'ha pogut actualitzar la competició %s", competition_id)
+    # Pàgines dels equips dels partits nous o canviats (pestanya Equips: regió i pròxim partit) i
+    # dels que han canviat de nom, logotip o colors a GRID.
+    grid_teams = sync_team_data(changed_teams)
+    teams_updated = 0
+    if changed_teams:
+        try:
+            teams_updated = store.refresh_teams(changed_teams, grid_teams)
+        except Exception:  # noqa: BLE001
+            log.exception("No s'han pogut actualitzar els equips")
     log.info("Partits nous: %d, actualitzats: %d, sense canvis: %d", scheduled, updated, skipped)
     return {
         "scheduled": scheduled,
@@ -115,4 +146,6 @@ def lambda_handler(event, context):
         "skipped": skipped,
         "competitionsCreated": competitions_found[store.COMPETITION_CREATED],
         "competitionsUpdated": competitions_found[store.COMPETITION_UPDATED] + competitions_found[store.COMPETITION_NEEDS_REFRESH],
+        "teamsUpdated": teams_updated,
+        "teamsChangedInGrid": len(grid_teams),
     }

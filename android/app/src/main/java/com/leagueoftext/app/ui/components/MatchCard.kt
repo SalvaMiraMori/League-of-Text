@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leagueoftext.app.R
+import com.leagueoftext.app.data.HeadToHead
 import com.leagueoftext.app.data.Match
 import com.leagueoftext.app.data.MatchState
 import com.leagueoftext.app.data.Team
@@ -89,12 +90,42 @@ fun MatchCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = RiotColors.TextTertiary,
                 )
+                if (match.state == MatchState.SCHEDULED) {
+                    match.headToHead?.let { HeadToHeadLine(match, it, scoreHidden, onRevealScore) }
+                }
             }
             if (match.state != MatchState.COMPLETED) {
                 SubscribeButton(subscribed, onToggleSubscription)
             }
         }
     }
+}
+
+/**
+ * Cara a cara dels dos equips a la targeta d'un partit pròxim: «Cara a cara: GEN 2-1 BLG» o «Primer
+ * enfrontament». Revela resultats anteriors: amb el mode sense spoilers, «Cara a cara: toca per
+ * veure'l» fins que es toca (com el marcador).
+ */
+@Composable
+private fun HeadToHeadLine(match: Match, h2h: HeadToHead, hidden: Boolean, onReveal: () -> Unit) {
+    val text = when {
+        h2h.matches == 0 -> stringResource(R.string.head_to_head_first)
+        hidden -> stringResource(R.string.head_to_head_hidden)
+        else -> stringResource(
+            R.string.head_to_head,
+            match.team1.code, h2h.wins(match.team1), h2h.wins(match.team2), match.team2.code,
+        )
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (hidden && h2h.matches > 0) RiotColors.Gold else RiotColors.GoldLight,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .padding(top = 2.dp)
+            .then(if (hidden && h2h.matches > 0) Modifier.clickable(onClick = onReveal) else Modifier),
+    )
 }
 
 @Composable
