@@ -13,10 +13,16 @@ Un document per equip, ``Teams/{teamId}`` (l'id de GRID), calculat a partir dels
         competitions[{id, name}]          de la més recent a la més antiga
         live                              té un partit en directe ara
         lastMatchTime, nextMatchTime      inici de l'últim partit jugat (o en directe) i del pròxim
+        grid{id, code, name, image, color?, colorSecondary?}   dades actuals de l'equip a GRID (si n'hi ha)
 
 GRID (Open Access) no dona la plantilla dels equips: és la dels jugadors que han jugat les seves
 partides a la competició més recent, i ``current`` marca els cinc de l'última partida. L'historial de
 partits no es desa aquí: l'app el llegeix de ``Matches`` (``teamIds`` ``array-contains``).
+
+**Dades de GRID:** el codi, el nom, el logotip i els colors surten del partit més recent de l'equip.
+``GetScheduledMatches`` també els demana a GRID (:func:`grid.get_teams`) i els desa a ``grid``: tenen
+prioritat sobre els dels partits (:func:`apply_grid_team`), de manera que un canvi de nom o de
+logotip arriba a la pàgina encara que l'equip no jugui.
 
 **Un equip, diversos ids:** els partits antics (API de LoL Esports) tenen uns ids d'equip i els de
 GRID uns altres. Els ids amb el mateix codi (:func:`team_key`, amb :data:`CODE_ALIASES` per als
@@ -40,6 +46,9 @@ ROLE_ORDER = {"top": 0, "jungle": 1, "mid": 2, "bot": 3, "support": 4}
 
 #: Campions que es desen de cada jugador de la plantilla (els més jugats).
 TOP_CHAMPIONS = 3
+
+#: Camps de l'equip que poden venir de GRID (vegeu :func:`apply_grid_team`).
+GRID_FIELDS = ("code", "name", "image", "color", "colorSecondary")
 
 #: Codis antics → codi actual del mateix equip (canvis de nom).
 CODE_ALIASES = {"TL": "TLAW", "KOI": "MKOI"}
@@ -118,6 +127,19 @@ def team_info(team_id, matches: list[dict]) -> Optional[dict]:
         if value:
             info[key] = value
     return info
+
+
+def apply_grid_team(info: dict, grid_team: Optional[dict]) -> dict:
+    """Dades de l'equip amb les de GRID per sobre de les dels partits (només els camps que GRID dona).
+    Només s'apliquen si són del mateix id (l'equip principal), no d'un àlies."""
+    if not grid_team or str(grid_team.get("id", "")) != str(info.get("id", "")):
+        return info
+    return {**info, **{key: grid_team[key] for key in GRID_FIELDS if grid_team.get(key)}}
+
+
+def grid_team_changed(stored: Optional[dict], current: dict) -> bool:
+    """Si les dades de GRID d'un equip són diferents de les desades a ``Teams/{id}.grid``."""
+    return {k: (stored or {}).get(k) for k in ("id", *GRID_FIELDS)} != {k: current.get(k) for k in ("id", *GRID_FIELDS)}
 
 
 def team_record(team_id, matches: list[dict]) -> dict:
@@ -222,19 +244,24 @@ def roster(team_id, matches: list[dict], games_by_match: dict[str, list[dict]]) 
     return result, info
 
 
-def build_team(team_id, matches: list[dict], games_by_match: dict[str, list[dict]]) -> Optional[dict]:
+def build_team(team_id, matches: list[dict], games_by_match: dict[str, list[dict]],
+               grid_team: Optional[dict] = None) -> Optional[dict]:
     """Document ``Teams/{teamId}`` d'un equip (un id o tots els seus ids). ``None`` si no surt a cap
-    partit (amb nom). L'id del document és el del partit més recent; la resta van a ``aliases``."""
+    partit (amb nom). L'id del document és el del partit més recent; la resta van a ``aliases``.
+
+    ``grid_team`` són les dades actuals de l'equip a GRID (:func:`grid.get_teams`): substitueixen el
+    codi, el nom, el logotip i els colors dels partits, i es desen a ``grid``."""
     team_id = _ids(team_id)
     matches = [m for m in matches if _entry(m, team_id)]
     info = team_info(team_id, matches)
     if info is None:
         return None
+    info = apply_grid_team(info, grid_team)
     aliases = sorted(team_id - {info["id"]})
     players, roster_competition = roster(team_id, matches, games_by_match)
     started = sorted((m.get("startTime", "") for m in matches if m.get("state") in (LIVE, COMPLETED)), reverse=True)
     upcoming = sorted(m.get("startTime", "") for m in matches if m.get("state") == SCHEDULED)
-    return {
+    doc = {
         **info,
         "aliases": aliases,
         "region": regions.region_for(info, matches),
@@ -246,6 +273,9 @@ def build_team(team_id, matches: list[dict], games_by_match: dict[str, list[dict
         "lastMatchTime": started[0] if started else None,
         "nextMatchTime": upcoming[0] if upcoming else None,
     }
+    if grid_team and str(grid_team.get("id", "")) == info["id"]:
+        doc["grid"] = grid_team
+    return doc
 
 
 def head_to_head(team_id, matches: list[dict]) -> dict[str, dict]:

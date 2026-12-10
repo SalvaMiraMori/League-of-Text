@@ -89,7 +89,16 @@ def env(monkeypatch):
     monkeypatch.setattr(store, "refresh_competition_of", refreshed.append)
     monkeypatch.setattr(store, "refresh_competition", refreshed.append)
     refreshed_teams = []
-    monkeypatch.setattr(store, "refresh_teams", lambda ids: refreshed_teams.append(set(ids)) or len(set(ids)))
+    grid_teams_used = []
+
+    def refresh_teams(ids, grid_teams=None):
+        refreshed_teams.append(set(ids))
+        grid_teams_used.append(grid_teams or {})
+        return len(set(ids))
+
+    monkeypatch.setattr(store, "refresh_teams", refresh_teams)
+    fake.grid_teams = {}  # Teams/{id}.grid desats
+    monkeypatch.setattr(store, "stored_grid_teams", lambda: dict(fake.grid_teams))
     saved_competitions = []
 
     def save_upcoming_competition(info):
@@ -118,7 +127,8 @@ def env(monkeypatch):
     monkeypatch.setattr(scheduling.Scheduler, "remove_polling_target", lambda self, logical, tid: polling.pop(tid, None))
     monkeypatch.setattr(scheduling.Scheduler, "invoke_async", lambda self, logical, payload: calls.append(("invoke", logical, payload)))
     return SimpleNamespace(store=fake, pushes=pushes, calls=calls, polling=polling, topics=topics, refreshed=refreshed,
-                           saved_competitions=saved_competitions, refreshed_teams=refreshed_teams)
+                           saved_competitions=saved_competitions, refreshed_teams=refreshed_teams,
+                           grid_teams_used=grid_teams_used)
 
 
 def test_full_match_flow(env, monkeypatch, window):
@@ -365,3 +375,37 @@ def test_upcoming_competitions_error_does_not_stop_the_schedule(env, monkeypatch
     monkeypatch.setattr(get_scheduled_matches, "utcnow", lambda: lolesports.parse_timestamp("2098-12-25T00:00:00Z"))
     result = get_scheduled_matches.lambda_handler({}, CONTEXT)
     assert result["scheduled"] == 1 and result["competitionsCreated"] == 0
+
+
+def test_scheduled_matches_updates_teams_changed_in_grid(env, monkeypatch):
+    monkeypatch.setattr(lolesports, "iter_schedule_events", lambda direction="newer": iter([]))
+    old_logo = {"id": "47558", "code": "GEN", "name": "Gen.G", "image": "https://cdn/old"}
+    env.store.grid_teams = {"47558": old_logo, "356": {"id": "356", "code": "BLG", "name": "BLG", "image": "x"},
+                            "47494": None}
+    asked = []
+
+    def get_teams(ids):
+        asked.append(sorted(ids))
+        return {"47558": {**old_logo, "image": "https://cdn/new"},          # logotip nou
+                "356": {"id": "356", "code": "BLG", "name": "BLG", "image": "x"},  # igual
+                "47494": {"id": "47494", "code": "T1", "name": "T1", "image": "t1"}}  # mai demanat
+
+    monkeypatch.setattr(lolesports, "get_teams", get_teams)
+    result = get_scheduled_matches.lambda_handler({}, CONTEXT)
+    assert asked == [["356", "47494", "47558"]]  # tots els equips amb pàgina
+    assert env.refreshed_teams == [{"47558", "47494"}]
+    assert set(env.grid_teams_used[0]) == {"47558", "47494"}
+    assert result["teamsChangedInGrid"] == 2
+
+
+def test_team_data_error_does_not_stop_the_schedule(env, monkeypatch):
+    def broken(ids):
+        raise RuntimeError("GRID no respon")
+
+    env.store.grid_teams = {"47558": None}
+    monkeypatch.setattr(lolesports, "iter_schedule_events", lambda direction="newer": iter([SCHEDULE_EVENT]))
+    monkeypatch.setattr(lolesports, "get_teams", broken)
+    monkeypatch.setattr(get_scheduled_matches, "utcnow", lambda: lolesports.parse_timestamp("2098-12-25T00:00:00Z"))
+    result = get_scheduled_matches.lambda_handler({}, CONTEXT)
+    assert result["scheduled"] == 1 and result["teamsChangedInGrid"] == 0
+    assert env.refreshed_teams  # els equips del partit nou s'actualitzen igualment

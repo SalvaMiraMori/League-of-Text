@@ -19,6 +19,7 @@ Exemples (des de ``backend/``)::
     python scripts/update_teams.py                     # simulació
     python scripts/update_teams.py --apply             # escriu a Firestore
     python scripts/update_teams.py --team 47558 --apply
+    python scripts/update_teams.py --grid              # amb el nom, el logotip i els colors actuals de GRID
 
 Necessita credencials de Firebase: ``GOOGLE_APPLICATION_CREDENTIALS`` amb la ruta al JSON del compte
 de servei (o ``FIREBASE_CREDENTIALS_JSON``). Els partits han de tenir ``teamIds``: si n'hi ha
@@ -26,6 +27,9 @@ d'antics que no en tenen, executa abans ``update_competitions.py --apply``.
 
 Els colors dels equips (``colorPrimary`` de GRID) només hi són als partits desats o importats des que
 es demanen: per tenir-los als de Worlds 2026, torna a executar ``import_grid_series.py --apply``.
+Amb ``--grid``, el codi, el nom, el logotip i els colors es demanen a GRID (com fa ``GetScheduledMatches``)
+i es desen a ``Teams/{id}.grid``; cal la clau de GRID al ``.env``. Sense ``--grid`` es conserven els
+que ja hi havia desats.
 """
 from __future__ import annotations
 
@@ -38,12 +42,13 @@ sys.path.insert(0, str(ROOT / "backend" / "src"))
 sys.path.insert(0, str(ROOT / "backend" / "scripts"))
 
 from import_grid_series import load_env  # noqa: E402
-from leagueoftext import store, teams  # noqa: E402
+from leagueoftext import grid, store, teams  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Pàgines d'equip (Teams/{teamId})")
     parser.add_argument("--team", action="append", help="Només aquest equip (id de GRID); es pot repetir")
+    parser.add_argument("--grid", action="store_true", help="Demana a GRID el nom, el logotip i els colors actuals")
     parser.add_argument("--apply", action="store_true", help="Escriu a Firestore (si no, només simula)")
     args = parser.parse_args(argv)
     load_env()
@@ -56,12 +61,22 @@ def main(argv: list[str] | None = None) -> int:
     # Els ids amb el mateix codi són el mateix equip (p. ex. els de l'API de LoL Esports i els de GRID).
     groups = [g for g in teams.team_groups(all_matches) if not args.team or g & set(args.team)]
 
+    grid_teams = {}
+    if args.grid:
+        grid_teams = grid.get_teams(teams.primary_id(g, all_matches) for g in groups)
+        print(f"Dades de GRID de {len(grid_teams)} equips")
+    stored = store.stored_grid_teams()
+
+    def grid_team(group):
+        primary = teams.primary_id(group, all_matches)
+        return grid_teams.get(primary) or stored.get(primary)
+
     print(f"{len(groups)} equips")
     skipped = []
     for group in groups:
         matches = [m for m in all_matches if group & set(teams.team_ids_of([m]))]
         games = {m["esportsMatchId"]: store.team_games(m["esportsMatchId"]) for m in matches if m.get("state") != store.SCHEDULED}
-        doc = teams.build_team(group, matches, games)
+        doc = teams.build_team(group, matches, games, grid_team(group))
         if not teams.has_roster(doc):
             # Sense plantilla (només partits antics o encara no ha jugat): no surt a la pestanya Equips.
             skipped.append((doc or {}).get("code") or min(group))
@@ -78,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.apply:
         print("\nSimulació: no s'ha escrit res. Afegeix --apply per escriure.")
         return 0
-    saved = sum(1 for group in groups if store.save_team_group(group) is not None)
+    saved = sum(1 for group in groups if store.save_team_group(group, grid_team(group)) is not None)
     print(f"\n{saved} pàgines d'equip desades (els duplicats s'han esborrat)")
     return 0
 

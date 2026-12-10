@@ -907,3 +907,46 @@ def test_tournament_timestamp():
     assert grid.tournament_timestamp("2027-01-14", end=True) == "2027-01-14T23:59:59Z"
     assert grid.tournament_timestamp("2027-01-14T10:00:00.000Z") == "2027-01-14T10:00:00Z"
     assert grid.tournament_timestamp(None) == ""
+
+
+# --------------------------------------------------------------------------- equips
+
+
+def test_get_teams_asks_many_teams_per_request(monkeypatch):
+    queries = []
+
+    def graphql_partial(url, query, variables=None):
+        queries.append(query)
+        return {"t0": {"id": "356", "name": "BILIBILI GAMING", "nameShortened": "BLG", "logoUrl": "https://cdn/blg",
+                       "colorPrimary": "#00C9FF", "colorSecondary": None},
+                "t1": None}  # GRID no el coneix
+
+    monkeypatch.setattr(grid, "graphql_partial", graphql_partial)
+    found = grid.get_teams(["356", "47558", "100205573495116443x", ""])
+    assert len(queries) == 1 and 't0: team(id: "356")' in queries[0] and 't1: team(id: "47558")' in queries[0]
+    assert "x" not in queries[0]  # només ids numèrics dins de la consulta
+    assert found == {"356": {"id": "356", "code": "BLG", "name": "BILIBILI GAMING", "image": "https://cdn/blg",
+                             "color": "#00C9FF"}}
+
+
+def test_get_teams_loses_only_the_failed_request(monkeypatch):
+    monkeypatch.setattr(grid, "TEAMS_PER_REQUEST", 1)
+
+    def graphql_partial(url, query, variables=None):
+        if "47558" in query:
+            raise grid.GridError("GRID: límit de peticions superat (HTTP 429)")
+        return {"t0": {"id": "356", "name": "BLG", "nameShortened": "BLG", "logoUrl": ""}}
+
+    monkeypatch.setattr(grid, "graphql_partial", graphql_partial)
+    assert list(grid.get_teams(["47558", "356"])) == ["356"]
+
+
+def test_graphql_partial_returns_data_with_errors(monkeypatch):
+    body = {"data": {"t0": {"id": "1"}, "t1": None}, "errors": [{"message": "not found"}]}
+    monkeypatch.setattr(grid, "_post", lambda url, query, variables=None: (200, body))
+    assert grid.graphql_partial("u", "q") == body["data"]
+    with pytest.raises(grid.GridError):
+        grid.graphql("u", "q")
+    monkeypatch.setattr(grid, "_post", lambda url, query, variables=None: (200, {"errors": [{"message": "x"}]}))
+    with pytest.raises(grid.GridError):
+        grid.graphql_partial("u", "q")

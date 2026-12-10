@@ -154,6 +154,10 @@ class FakeTeamsDb:
         def __init__(self, collection, doc_id):
             self.collection, self.doc_id = collection, doc_id
 
+        def get(self):
+            data = FakeTeamsDb.stored.get(self.doc_id)
+            return type("Snapshot", (), {"exists": data is not None, "to_dict": lambda _self: data})()
+
     class Collection:
         def __init__(self, name):
             self.name = name
@@ -161,8 +165,12 @@ class FakeTeamsDb:
         def document(self, doc_id):
             return FakeTeamsDb.Ref(self.name, doc_id)
 
-    def __init__(self):
+    #: Documents de ``Teams`` que ja hi havia abans (per a ``Ref.get``).
+    stored: dict = {}
+
+    def __init__(self, stored=None):
         self.saved, self.deleted, self.matches_saved = {}, [], {}
+        FakeTeamsDb.stored = stored or {}
 
     def collection(self, name):
         assert name in ("Teams", "Matches")
@@ -254,7 +262,7 @@ def test_teams_without_roster_are_not_saved(monkeypatch):
 def test_refresh_teams_saves_one_page_per_group(monkeypatch):
     saved = []
     monkeypatch.setattr(store, "team_group", lambda team_id: {GEN, OLD_GEN} if team_id in (GEN, OLD_GEN) else {team_id})
-    monkeypatch.setattr(store, "save_team_group", lambda ids: saved.append(set(ids)) or {"id": min(ids)})
+    monkeypatch.setattr(store, "save_team_group", lambda ids, grid_team=None: saved.append(set(ids)) or {"id": min(ids)})
     assert store.refresh_teams([OLD_GEN, GEN, BLG]) == 2
     assert {GEN, OLD_GEN} in saved and {BLG} in saved and len(saved) == 2
 
@@ -318,3 +326,41 @@ def test_save_team_group_writes_head_to_head_only_when_changed(monkeypatch):
     store.save_team_group({GEN})
     assert db.matches_saved == {"10": {"headToHead": {"matches": 1, "wins": {GEN: 1, BLG: 0}}}}
     assert set(db.saved) == {GEN}
+
+
+# --------------------------------------------------------------------------- dades de GRID
+
+GRID_GEN = {"id": GEN, "code": "GEN", "name": "Gen.G", "image": "https://cdn/gen-2027", "color": "#AA8B56"}
+
+
+def test_grid_data_overrides_the_matches():
+    matches = [match("1", "2026-10-15T10:00:00Z", "completed", [team(GEN, "GEN"), team(BLG, "BLG")], {GEN: 1}, GEN)]
+    games = {"1": [game(1, GEN, BLG, lineup("gen"), lineup("blg"), GEN)]}
+    doc = teams.build_team(GEN, matches, games, GRID_GEN)
+    assert (doc["name"], doc["image"], doc["color"]) == ("Gen.G", "https://cdn/gen-2027", "#AA8B56")
+    assert doc["grid"] == GRID_GEN and doc["id"] == GEN
+    # Les dades d'un altre id (p. ex. un àlies) no s'apliquen.
+    other = teams.build_team(GEN, matches, games, {**GRID_GEN, "id": "999"})
+    assert other["image"] == "https://cdn/gen" and "grid" not in other
+    # Un camp buit de GRID no esborra el dels partits.
+    assert teams.apply_grid_team({"id": GEN, "image": "a"}, {"id": GEN, "image": ""})["image"] == "a"
+
+
+def test_grid_team_changed():
+    assert teams.grid_team_changed(None, GRID_GEN)
+    assert not teams.grid_team_changed(dict(GRID_GEN), dict(GRID_GEN))
+    assert teams.grid_team_changed(GRID_GEN, {**GRID_GEN, "image": "https://cdn/new"})
+    assert teams.grid_team_changed(GRID_GEN, {k: v for k, v in GRID_GEN.items() if k != "color"})
+
+
+def test_save_team_group_keeps_the_stored_grid_data(monkeypatch):
+    matches = [match("1", "2026-10-15T10:00:00Z", "completed", [team(GEN, "GEN"), team(BLG, "BLG")], {GEN: 1}, GEN)]
+    db = FakeTeamsDb(stored={GEN: {"grid": GRID_GEN}})
+    monkeypatch.setattr(store, "db", lambda: db)
+    monkeypatch.setattr(store, "team_matches", lambda ids: matches)
+    monkeypatch.setattr(store, "team_games", lambda match_id: [game(1, GEN, BLG, lineup("gen"), lineup("blg"), GEN)])
+    # Sense dades noves: les desades no es perden en recalcular la pàgina.
+    assert store.save_team_group({GEN})["image"] == "https://cdn/gen-2027"
+    # Amb dades noves, guanyen les noves.
+    new = {**GRID_GEN, "image": "https://cdn/gen-2028"}
+    assert store.save_team_group({GEN}, new)["grid"] == new and db.saved[GEN]["image"] == "https://cdn/gen-2028"

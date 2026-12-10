@@ -103,6 +103,11 @@ def upcoming_competitions(now: datetime | None = None, leagues: tuple[str, ...] 
     return []
 
 
+def get_teams(team_ids) -> dict[str, dict]:
+    """Amb l'API de LoL Esports les dades dels equips només surten dels partits: no n'hi ha cap més."""
+    return {}
+
+
 def get_live_events() -> list[dict]:
     data = _esports_get("all/live")["data"]
     return (data.get("schedule") or data.get("live") or {}).get("events", []) or []

@@ -441,9 +441,23 @@ def team_group(team_id: str) -> set[str]:
     return ids
 
 
-def save_team_group(team_ids) -> Optional[dict]:
+def stored_grid_teams() -> dict[str, Optional[dict]]:
+    """``{teamId: grid}`` de totes les pàgines d'equip desades (``grid`` és ``None`` si encara no
+    s'han demanat a GRID). Una sola consulta que només llegeix aquest camp."""
+    return {snap.id: (snap.to_dict() or {}).get("grid") for snap in db().collection(TEAMS).select(["grid"]).stream()}
+
+
+def _stored_grid_team(team_id: str) -> Optional[dict]:
+    snapshot = db().collection(TEAMS).document(team_id).get()
+    return (snapshot.to_dict() or {}).get("grid") if snapshot.exists else None
+
+
+def save_team_group(team_ids, grid_team: Optional[dict] = None) -> Optional[dict]:
     """Calcula i desa la pàgina d'un equip a partir de tots els seus ids; esborra els documents
     dels ids que han passat a ser àlies (equips duplicats). Retorna el document (o ``None``).
+
+    ``grid_team`` són les dades noves de l'equip a GRID (:func:`grid.get_teams`); si no n'hi ha, es
+    fan servir les que ja hi havia desades (``Teams/{id}.grid``), perquè no es perdin.
 
     També desa el cara a cara (``headToHead``) de cada partit pròxim de l'equip.
 
@@ -452,7 +466,9 @@ def save_team_group(team_ids) -> Optional[dict]:
     una, s'esborra."""
     matches = team_matches(team_ids)
     games = {m["esportsMatchId"]: team_games(m["esportsMatchId"]) for m in matches if m.get("state") != SCHEDULED}
-    doc = teams.build_team(team_ids, matches, games)
+    if grid_team is None and any(teams._entry(m, team_ids) for m in matches):
+        grid_team = _stored_grid_team(teams.primary_id(team_ids, matches))
+    doc = teams.build_team(team_ids, matches, games, grid_team)
     collection = db().collection(TEAMS)
     batch = db().batch()
     # Cara a cara amb el rival de cada partit pròxim (targeta de Pròxims): només si ha canviat.
@@ -472,21 +488,26 @@ def save_team_group(team_ids) -> Optional[dict]:
     return doc
 
 
-def refresh_teams(team_ids: Iterable[str]) -> int:
+def refresh_teams(team_ids: Iterable[str], grid_teams: Optional[dict[str, dict]] = None) -> int:
     """Torna a calcular les pàgines ``Teams/{teamId}`` dels equips donats i les desa.
 
     Cada id s'amplia amb els altres ids del mateix equip (:func:`team_group`) i es fa una sola
     pàgina per equip. Es crida quan comença o s'acaba un partit o un joc (:func:`refresh_competition_of`),
     des de ``GetScheduledMatches`` per als equips dels partits nous, i des de
     ``scripts/update_teams.py`` i ``import_grid_series.py --apply``. Retorna quantes n'ha desat.
+
+    ``grid_teams`` (``{id: equip}``, de :func:`grid.get_teams`) són dades noves de GRID per a alguns
+    d'aquests equips; els altres conserven les que ja tenien desades.
     """
     saved, done = 0, set()
+    grid_teams = grid_teams or {}
     for team_id in sorted({str(t) for t in team_ids if t}):
         if team_id in done:
             continue
         group = team_group(team_id)
         done |= group
-        if save_team_group(group) is not None:
+        grid_team = next((grid_teams[i] for i in sorted(group) if i in grid_teams), None)
+        if save_team_group(group, grid_team) is not None:
             saved += 1
     if saved:
         log.info("Pàgines d'equip actualitzades: %d", saved)
