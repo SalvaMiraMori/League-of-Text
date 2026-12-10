@@ -306,4 +306,7 @@
     <string name="team_player_stats_empty">Encara no hi ha estadístiques dels jugadors en aquesta competició.</string>
     <string name="team_competition_label">Competició</string>
     <string name="team_no_matches_in_competition">L\'equip no té cap partit en aquesta competició.</string>
+    <string name="head_to_head">Cara a cara: %1$s %2$d-%3$d %4$s</string>
+    <string name="head_to_head_hidden">Cara a cara: toca per veure\'l</string>
+    <string name="head_to_head_first">Primer enfrontament</string>
 </resources>

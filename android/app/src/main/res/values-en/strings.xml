@@ -302,4 +302,7 @@
     <string name="team_player_stats_empty">There are no player stats for this competition yet.</string>
     <string name="team_competition_label">Competition</string>
     <string name="team_no_matches_in_competition">The team has no matches in this competition.</string>
+    <string name="head_to_head">Head to head: %1$s %2$d-%3$d %4$s</string>
+    <string name="head_to_head_hidden">Head to head: tap to see it</string>
+    <string name="head_to_head_first">First meeting</string>
 </resources>

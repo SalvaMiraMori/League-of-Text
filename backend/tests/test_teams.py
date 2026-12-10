@@ -148,19 +148,32 @@ def test_team_ids_of_skips_tbd():
 
 
 class FakeTeamsDb:
-    """``Teams`` en memòria: documents desats i esborrats amb lots."""
+    """``Teams`` i ``Matches`` en memòria: documents desats i esborrats amb lots."""
+
+    class Ref:
+        def __init__(self, collection, doc_id):
+            self.collection, self.doc_id = collection, doc_id
+
+    class Collection:
+        def __init__(self, name):
+            self.name = name
+
+        def document(self, doc_id):
+            return FakeTeamsDb.Ref(self.name, doc_id)
 
     def __init__(self):
-        self.saved, self.deleted = {}, []
+        self.saved, self.deleted, self.matches_saved = {}, [], {}
+
+    def collection(self, name):
+        assert name in ("Teams", "Matches")
+        return self.Collection(name)
+
+    def batch(self):
         db = self
 
-        class Doc:
-            def __init__(self, doc_id):
-                self.doc_id = doc_id
-
         class Batch:
-            def set(self, ref, data):
-                db.saved[ref.doc_id] = data
+            def set(self, ref, data, merge=False):
+                (db.saved if ref.collection == "Teams" else db.matches_saved)[ref.doc_id] = data
 
             def delete(self, ref):
                 db.deleted.append(ref.doc_id)
@@ -168,18 +181,7 @@ class FakeTeamsDb:
             def commit(self):
                 pass
 
-        class Collection:
-            def document(self, doc_id):
-                return Doc(doc_id)
-
-        self._collection, self._batch = Collection(), Batch
-
-    def collection(self, name):
-        assert name == "Teams"
-        return self._collection
-
-    def batch(self):
-        return self._batch()
+        return Batch()
 
 
 def test_refresh_teams_saves_documents(monkeypatch):
@@ -282,3 +284,37 @@ def test_refresh_competition_of_teams_survive_competition_error(monkeypatch):
     monkeypatch.setattr(store, "refresh_teams", lambda ids: calls.append(list(ids)))
     store.refresh_competition_of("m1")  # no peta
     assert calls == [[GEN]]
+
+
+def test_head_to_head_of_upcoming_matches():
+    past = [
+        match("1", "2026-10-15T10:00:00Z", "completed", [team(GEN, "GEN"), team(BLG, "BLG")], {GEN: 3, BLG: 1}, GEN),
+        match("2", "2026-11-14T10:00:00Z", "completed", [team(BLG, "BLG"), team(GEN, "GEN")], {BLG: 3, GEN: 1}, BLG),
+        # Partit antic: GEN amb l'id de l'API de LoL Esports i BLG també amb un altre id.
+        match("0", "2025-10-01T10:00:00Z", "completed", [team(OLD_GEN, "GEN"), team("777", "BLG")], {OLD_GEN: 1}, OLD_GEN),
+        match("3", "2026-11-01T10:00:00Z", "completed", [team(GEN, "GEN"), team(T1, "T1")], {GEN: 1}, GEN),
+    ]
+    upcoming = [
+        match("10", "2027-01-20T10:00:00Z", "scheduled", [team(BLG, "BLG"), team(GEN, "GEN")]),
+        match("11", "2027-01-21T10:00:00Z", "scheduled", [team(GEN, "GEN"), team("999", "HLE")]),
+        match("12", "2027-01-22T10:00:00Z", "scheduled", [team(GEN, "GEN"), team("", "TBD")]),
+    ]
+    h2h = teams.head_to_head({GEN, OLD_GEN}, past + upcoming)
+    assert h2h["10"] == {"matches": 3, "wins": {GEN: 2, BLG: 1}}
+    assert h2h["11"] == {"matches": 0, "wins": {GEN: 0, "999": 0}}  # primer enfrontament
+    assert "12" not in h2h  # rival encara desconegut
+    assert set(h2h) == {"10", "11"}
+
+
+def test_save_team_group_writes_head_to_head_only_when_changed(monkeypatch):
+    past = match("1", "2026-10-15T10:00:00Z", "completed", [team(GEN, "GEN"), team(BLG, "BLG")], {GEN: 3}, GEN)
+    upcoming = match("10", "2027-01-20T10:00:00Z", "scheduled", [team(GEN, "GEN"), team(BLG, "BLG")])
+    unchanged = {**match("11", "2027-01-21T10:00:00Z", "scheduled", [team(GEN, "GEN"), team(T1, "T1")]),
+                 "headToHead": {"matches": 0, "wins": {GEN: 0, T1: 0}}}
+    db = FakeTeamsDb()
+    monkeypatch.setattr(store, "db", lambda: db)
+    monkeypatch.setattr(store, "team_matches", lambda ids: [past, upcoming, unchanged])
+    monkeypatch.setattr(store, "team_games", lambda match_id: [game(1, GEN, BLG, lineup("gen"), lineup("blg"), GEN)])
+    store.save_team_group({GEN})
+    assert db.matches_saved == {"10": {"headToHead": {"matches": 1, "wins": {GEN: 1, BLG: 0}}}}
+    assert set(db.saved) == {GEN}

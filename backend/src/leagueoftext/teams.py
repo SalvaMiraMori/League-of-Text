@@ -248,6 +248,45 @@ def build_team(team_id, matches: list[dict], games_by_match: dict[str, list[dict
     }
 
 
+def head_to_head(team_id, matches: list[dict]) -> dict[str, dict]:
+    """Cara a cara de l'equip amb el rival de cadascun dels seus partits pròxims.
+
+    Retorna ``{matchId: {"matches": n, "wins": {idEquip: v, idRival: v}}}`` per a cada partit
+    ``scheduled`` amb rival conegut, amb els ids tal com surten en aquell partit. Compta els partits
+    acabats entre tots dos, també els antics on algun dels dos tenia un altre id (el rival es
+    reconeix pel codi, :func:`team_key`).
+    """
+    ids = _ids(team_id)
+    record: dict[str, list[int]] = {}  # clau del rival -> [victòries de l'equip, del rival]
+    for match in matches:
+        if match.get("state") != COMPLETED or not match.get("winnerId"):
+            continue
+        mine = _entry(match, ids)
+        other = next((t for t in match.get("teams") or [] if t is not mine and not _is_tbd(t)), None)
+        if mine is None or other is None:
+            continue
+        wins = record.setdefault(team_key(other), [0, 0])
+        winner = str(match["winnerId"])
+        if winner in ids:
+            wins[0] += 1
+        elif winner == str(other.get("id", "")):
+            wins[1] += 1
+    result = {}
+    for match in matches:
+        if match.get("state") != SCHEDULED:
+            continue
+        mine = _entry(match, ids)
+        other = next((t for t in match.get("teams") or [] if t is not mine and not _is_tbd(t)), None)
+        if mine is None or other is None:
+            continue
+        mine_wins, other_wins = record.get(team_key(other), [0, 0])
+        result[_match_id(match)] = {
+            "matches": mine_wins + other_wins,
+            "wins": {str(mine["id"]): mine_wins, str(other["id"]): other_wins},
+        }
+    return result
+
+
 def has_roster(doc: Optional[dict]) -> bool:
     """Si l'equip té plantilla. Els que no en tenen no surten a la pestanya Equips."""
     return bool(doc and doc.get("roster"))

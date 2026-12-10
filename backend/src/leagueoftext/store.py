@@ -4,6 +4,7 @@ Model de dades (una sola col·lecció amb un camp ``state``, en lloc de moure do
 entre ``ScheduledMatches``, ``LiveMatches`` i ``CompletedMatches``)::
 
     Matches/{matchId}
+        headToHead{matches, wins{teamId: n}}: partits pròxims, enfrontaments anteriors (teams.head_to_head)
         state: scheduled | live | completed
         startTime, bestOf, league{...}, blockName, teams[...], score{teamId: wins}, winnerId
         engine: estat intern del backend (Match.to_dict)
@@ -444,6 +445,8 @@ def save_team_group(team_ids) -> Optional[dict]:
     """Calcula i desa la pàgina d'un equip a partir de tots els seus ids; esborra els documents
     dels ids que han passat a ser àlies (equips duplicats). Retorna el document (o ``None``).
 
+    També desa el cara a cara (``headToHead``) de cada partit pròxim de l'equip.
+
     Els equips sense plantilla (cap partida amb jugadors: p. ex. els que només surten als partits
     antics de l'API de LoL Esports, o els que encara no han jugat) no tenen pàgina: si en tenien
     una, s'esborra."""
@@ -452,6 +455,11 @@ def save_team_group(team_ids) -> Optional[dict]:
     doc = teams.build_team(team_ids, matches, games)
     collection = db().collection(TEAMS)
     batch = db().batch()
+    # Cara a cara amb el rival de cada partit pròxim (targeta de Pròxims): només si ha canviat.
+    current = {m["esportsMatchId"]: m.get("headToHead") for m in matches}
+    for match_id, h2h in teams.head_to_head(team_ids, matches).items():
+        if current.get(match_id) != h2h:
+            batch.set(match_ref(match_id), {"headToHead": h2h}, merge=True)
     if doc is None or not teams.has_roster(doc):
         for team_id in sorted({str(t) for t in ([team_ids] if isinstance(team_ids, str) else team_ids) if t}):
             batch.delete(collection.document(team_id))

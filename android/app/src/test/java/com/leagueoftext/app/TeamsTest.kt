@@ -1,6 +1,7 @@
 package com.leagueoftext.app
 
 import com.leagueoftext.app.data.CompetitionRef
+import com.leagueoftext.app.data.FirestoreParsers
 import com.leagueoftext.app.data.Match
 import com.leagueoftext.app.data.MatchState
 import com.leagueoftext.app.data.Region
@@ -140,6 +141,16 @@ class TeamsTest {
         assertFalse(profile.live)
         assertNull(fallbackProfile("nobody", matches))
         assertNull(fallbackProfile("47558", emptyList()))
+    }
+
+    @Test
+    fun parsesHeadToHead() {
+        val h2h = FirestoreParsers.headToHead(mapOf("matches" to 3L, "wins" to mapOf("47558" to 2L, "356" to 1L)))
+        assertEquals(3, h2h.matches)
+        assertEquals(2, h2h.wins(Team("47558", "GEN", "Gen.G", "")))
+        assertEquals(1, h2h.wins(Team("356", "BLG", "BLG", "")))
+        assertEquals(0, h2h.wins(Team("1", "T1", "T1", "")))
+        assertEquals(0, FirestoreParsers.headToHead(emptyMap<String, Any>()).matches)
     }
 
     @Test

@@ -2,7 +2,7 @@
 
 Idees de funcionalitats que es poden fer amb les dades que ja dona l'API de GRID (Open Access), tant per al seguiment en directe com per a les partides acabades. Les consultes i els valors reals de GRID són a [`GRID_API.md`](GRID_API.md).
 
-> **Estat (10/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors), la 3 (gràfic d'or), la 4 (objectius secundaris, 5/12/2026), la 5 (ànima de drac, 9/12/2026), la 6 (valor del baró, 9/12/2026), la 8 (preferències de notificació, 9/12/2026), la 9 (resum de la partida, donada per feta el 9/12/2026), la 10 i la 11 (estadístiques, classificació i quadre, pestanya Competicions, 9/12/2026), la 12 en part (pestanya Equips per regió amb la pàgina de cada equip: plantilla, detalls i historial de partits, 10/12/2026; falten el cara a cara i els colors al detall del partit) i la 14 i la 15 (seguir equips i competicions, 9/12/2026). La resta són propostes (afegides el 4/12/2026: la 14 i la 15, subscripció a equips i competicions, i la 16, cronologia visual; el 5/12/2026, la [monetització](#monetització), que ha de ser sempre l'última tasca; el 9/12/2026, la 17 i la 18, widgets de pròxims partits i de partits en directe, i la 7 ampliada amb els objectius neutrals i la posició dels jugadors). La 7 (mapa) està investigada i implementada (9/12/2026): backend, partits importats i targeta «Mapa» a l'app; queden el buff del baró amb «Hand of Baron» i la comprovació en directe.
+> **Estat (10/12/2026):** implementades la 1 (draft en directe), la 2 (taula de jugadors), la 3 (gràfic d'or), la 4 (objectius secundaris, 5/12/2026), la 5 (ànima de drac, 9/12/2026), la 6 (valor del baró, 9/12/2026), la 8 (preferències de notificació, 9/12/2026), la 9 (resum de la partida, donada per feta el 9/12/2026), la 10 i la 11 (estadístiques, classificació i quadre, pestanya Competicions, 9/12/2026), la 12 (pestanya Equips per regió amb la pàgina de cada equip i cara a cara a la targeta dels partits pròxims, 10/12/2026; els colors al detall del partit es descarten) i la 14 i la 15 (seguir equips i competicions, 9/12/2026). La resta són propostes (afegides el 4/12/2026: la 14 i la 15, subscripció a equips i competicions, i la 16, cronologia visual; el 5/12/2026, la [monetització](#monetització), que ha de ser sempre l'última tasca; el 9/12/2026, la 17 i la 18, widgets de pròxims partits i de partits en directe, i la 7 ampliada amb els objectius neutrals i la posició dels jugadors). La 7 (mapa) està investigada i implementada (9/12/2026): backend, partits importats i targeta «Mapa» a l'app; queden el buff del baró amb «Hand of Baron» i la comprovació en directe.
 
 ## Punt de partida
 
@@ -280,7 +280,7 @@ Amb tots els tipus nous, l'usuari hauria de poder triar al Perfil quins avisos v
 | 9 | Resum de la partida i MVP ✅ | `players[]` final, `draftActions` | Baix |
 | 10 | Estadístiques del torneig ✅ | Series State de totes les sèries | Alt |
 | 11 | Classificació i quadre ✅ | Jerarquia de tornejos + resultats | Mitjà |
-| 12 | Pàgines d'equip ✅ i cara a cara | `logoUrl`, `colorPrimary`, historial | Mitjà |
+| 12 | Pàgines d'equip i cara a cara ✅ | `logoUrl`, `colorPrimary`, historial | Mitjà |
 | 13 | Avís de qualitat de dades | `valid`, `productServiceLevels` | Baix |
 
 ### 9. Resum de la partida i MVP
@@ -337,7 +337,9 @@ Central Data dona la jerarquia del torneig (Play-Ins, Swiss, Knockouts). Amb els
 - Balanç de dos equips (cara a cara) a la targeta de Pròxims.
 - Fer servir els colors dels equips per pintar el detall del partit.
 
-**Implementat (10/12/2026): pestanya Equips i pàgina de l'equip.** Queden el cara a cara (balanç de dos equips a la targeta de Pròxims) i els colors al detall del partit.
+**Implementat (10/12/2026): pestanya Equips, pàgina de l'equip i cara a cara.** Els colors al detall del partit es descarten: el detall pinta cada equip segons el costat (blau o vermell) on juga cada partida, i amb el color de l'equip es perdria.
+
+- **Cara a cara:** `teams.head_to_head()` compta, per a cada partit pròxim (`scheduled`) d'un equip, els partits acabats contra el mateix rival (reconegut pel codi, `team_key`, de manera que també compten els partits antics amb els ids de l'API de LoL Esports) i les victòries de cadascun. `store.save_team_group()` el desa a `Matches/{id}.headToHead{matches, wins{teamId: n}}` (només si ha canviat), de manera que s'actualitza quan es programa el partit, quan acaba qualsevol partit dels dos equips i amb `update_teams.py --apply`. A l'app, `Match.headToHead` (`HeadToHead`) i, a la targeta del partit pròxim (`MatchCard`), sota el format: «Cara a cara: GEN 2-1 BLG», «Primer enfrontament» o, amb el mode sense spoilers, «Cara a cara: toca per veure'l» (revela com el marcador). Tests: `test_teams.py` i `TeamsTest.kt`.
 
 - **Què no dona GRID:** les consultes que ja es fan a Open Access no porten ni la regió ni la plantilla dels equips. Es dedueixen de les dades que ja hi ha (vegeu «Per comprovar» per a la plantilla).
 - **Colors (`grid.py`):** `SERIES_FIELDS` demana també `colorPrimary` i `colorSecondary` dels equips. `series_to_event` els posa a cada equip com a `color` i `colorSecondary` (només si GRID els dona) i `store.match_document_from_event` els conserva a `Matches/{id}.teams[]`. Els partits ja desats no en tenen fins que es tornen a importar (`import_grid_series.py --apply`).

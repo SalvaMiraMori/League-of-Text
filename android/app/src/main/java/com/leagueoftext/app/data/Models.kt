@@ -49,12 +49,23 @@ data class Match(
     /** Competició i fase del partit (pestanya Competicions); buits als partits antics. */
     val competitionId: String = "",
     val phaseId: String = "",
+    /** Cara a cara dels dos equips abans d'aquest partit (només als partits pròxims; el calcula el backend). */
+    val headToHead: HeadToHead? = null,
 ) {
     val team1: Team get() = teams.getOrElse(0) { Team.TBD }
     val team2: Team get() = teams.getOrElse(1) { Team.TBD }
     val hasScore: Boolean get() = score.values.any { it > 0 } || state != MatchState.SCHEDULED
     fun wins(team: Team): Int = score[team.id] ?: 0
     val title: String get() = "${team1.code} vs ${team2.code}"
+}
+
+/**
+ * Enfrontaments anteriors entre els dos equips d'un partit: [matches] partits acabats i les victòries
+ * de cadascun ([wins], per id d'equip tal com surt al partit). També compta els partits antics on
+ * algun dels dos tenia un altre id.
+ */
+data class HeadToHead(val matches: Int, val wins: Map<String, Int>) {
+    fun wins(team: Team): Int = wins[team.id] ?: 0
 }
 
 enum class GameState { UNSTARTED, IN_PROGRESS, COMPLETED;
